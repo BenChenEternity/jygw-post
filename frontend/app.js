@@ -91,8 +91,8 @@ const picture=f=>/\.(jpe?g|png|gif|webp|bmp)$/i.test(f.name);
 const activeRows=()=>buildRows(tpl()).filter(r=>r[0]!=='固定'&&!state().disabled.has(r[3]));
 const ids=()=>activeRows().map(r=>r[3]==='credit'?'credit':r[3].replace('block','b'));
 function localStatus(){
- $('local').innerHTML=icon('shield',16)+(live?'本机工作台':'本地预览');
- $('localHint').textContent=live?'仅保存秀米新稿':'使用启动工作台.cmd 连接';
+ $('local').innerHTML=icon('shield',16)+(live?'本机工作台':'在浏览器内打包');
+ $('localHint').textContent=live?'支持本机直连和任务包':'只生成草稿，不发布';
 }
 function localText(){return schedule[current]?.active||''}
 function currentText(){return localText()||tpl().text}
@@ -101,6 +101,7 @@ function syncLabel(message,kind=''){
  el.textContent=message;el.dataset.kind=kind;el.title='固定文案版本 '+revision;
 }
 function applyConfig(config){
+ if(config.rules)writingRules=config.rules;
  const changed=revision!==config.revision;
  if(changed){
   Object.assign(templates,config.templates);revision=config.revision;
@@ -111,13 +112,16 @@ function applyConfig(config){
  return changed;
 }
 async function syncText(force=false){
- if(!live||syncing||busy||$('dialog').open||document.hidden&&!force)return;
+ if(syncing||busy||$('dialog').open||document.hidden&&!force)return;
  syncing=true;$('refreshText').disabled=true;
  if(force)syncLabel('正在同步 GitHub…');
  try{
-  const response=await fetch(force?'/fixed?refresh=1':'/fixed',{headers:{'X-Local-Token':token},cache:'no-store'});
-  if(!response.ok)throw Error();
-  const config=await response.json();
+  let config;
+  if(live){
+   const response=await fetch(force?'/fixed?refresh=1':'/fixed',{headers:{'X-Local-Token':token},cache:'no-store'});
+   if(!response.ok)throw Error();
+   config=await response.json();
+  }else config=await getShared();
   if(busy)return;
   if($('dialog').open){syncLabel('编辑结束后同步');return}
   const changed=applyConfig(config);
@@ -141,12 +145,24 @@ function prefaceView(heading,html){
  const title=current==='yl2'?'#ac0c0c':inkColors[current];
  return '<section id="preface"><div class="cap" style="color:'+title+'">'+esc(heading)+'</div><div class="prose" style="color:'+(['qc2','yl2'].includes(current)?'#6b6b6b':'#3e3e3e')+'">'+html.split('\n').map(q=>'<p>'+q+'</p>').join('')+'</div></section>';
 }
-function markChange(){const s=state();s.draft=null;s.pics={};s.error=false;s.status='';s.ok=false}
+function clearTransfer(s){
+ if(s.pack)URL.revokeObjectURL(s.pack.url);
+ s.pack=null;
+ $('transferInfo').hidden=true;
+}
+function markChange(){const s=state();clearTransfer(s);s.draft=null;s.pics={};s.error=false;s.status='';s.ok=false}
 function applySettings(){
  const s=state();
  $('notes').value=s.notes;
  $('send').disabled=busy;
- $('send').innerHTML=busy?'正在生成…':icon('route',16)+'生成到秀米';
+ $('send').innerHTML=busy?'正在处理…':icon('save',16)+'生成任务包';
+ $('direct').hidden=!live;
+ $('direct').disabled=busy;
+ $('transferInfo').hidden=!s.pack;
+ if(s.pack){
+  $('transferInfo').innerHTML='<span>'+esc(s.pack.name)+'</span><button class="action" id="reopen">继续交给 AI '+icon('arrow',15)+'</button>';
+  $('reopen').onclick=()=>handoff(s.pack);
+ }
  $('clear').hidden=!s.files.length&&!s.notes;
  $('fileList').innerHTML=s.files.map((file,i)=>'<div class="fileline row">'+(picture(file)?'<img alt="" src="'+file.preview+'">':icon('paper',17))+'<span title="'+esc(file.name)+'">'+esc(file.name)+'</span><small>'+Math.max(.01,file.size/1048576).toFixed(2)+' MB</small><button aria-label="移除材料 '+esc(file.name)+'" data-remove-file="'+i+'">'+icon('close',15)+'</button></div>').join('');
  $('fileSum').textContent=s.files.length?'已选 '+s.files.length+' 个文件，共 '+(s.files.reduce((a,b)=>a+b.size,0)/1048576).toFixed(1)+' MB':'';
@@ -164,7 +180,7 @@ function addFiles(files){
  if(busy)return;
  const s=state();let problems=[];
  for(const f of files){
-  if(!/\.(txt|docx|pptx|pdf|md|csv|jpe?g|gif|png|webp|bmp)$/i.test(f.name)){problems.push('暂不支持 '+f.name);continue}
+  if(!materialExt.test(f.name)){problems.push('暂不支持 '+f.name);continue}
   if(f.size>40*1048576||s.files.length>=100||s.files.reduce((a,x)=>a+x.size,0)+f.size>120*1048576){problems.push('单个文件限 40 MB，合计限 120 MB、100 个文件。');continue}
   if(s.files.find(x=>x.size===f.size&&x.name===f.name&&x.lastModified===f.lastModified))continue;
   if(picture(f))f.preview=URL.createObjectURL(f);s.files.push(f);
@@ -240,14 +256,12 @@ function readFile(f){return new Promise((resolve,reject)=>{const r=new FileReade
 async function generate(){
  if(busy)return;
  const s=state();
- if(!live){
-  modal('连接本机工作台','<p style="margin:14px 0">此页面用于预览。请双击程序目录里的「启动工作台.cmd」，在自动打开的本机网页里选择材料。浏览器单独打开 HTML 无法调用本机 Codex。</p><a class="btn solid" href="http://127.0.0.1:51871/" target="_blank" rel="noreferrer">前往已启动的工作台</a>');return;
- }
+ if(!live)return;
  if(!s.files.length&&!s.notes.trim())return toast('请先选择文件或填写活动材料');
  if(!ids().some(id=>id!=='credit'))return toast('请启用至少一个正文模块');
  if(s.ok){modal('已生成过这篇稿件','<p style="margin:14px 0">再次生成将创建另一篇秀米新稿。</p><div class="row dialogActions"><a href="'+esc(s.link)+'" class="btn" rel="noreferrer" target="_blank">打开原稿</a><button class="btn solid" id="again">再建一篇</button></div>');$('again').onclick=()=>{$('dialog').close();s.ok=false;generate()};return}
  busy=true;s.status='正在整理上传材料…';s.error=false;s.link='';s.ok=false;
- $('send').disabled=true;$('send').textContent='正在生成…';$('editable').inert=true;$('nav').inert=true;$('heading').inert=true;
+ $('direct').disabled=true;$('send').disabled=true;$('direct').textContent='正在生成…';$('editable').inert=true;$('nav').inert=true;$('heading').inert=true;
  statusView();$('panel').scrollTop=0;
  try{
   const body={template:current,enabled:ids(),notes:s.notes,files:await Promise.all(s.files.map(readFile))};
@@ -269,7 +283,7 @@ async function generate(){
   }
   if(!s.ok&&!s.error)throw Error('连接提前结束，请先到「我的秀米」核对是否已保存。');
  }catch(err){s.status=err.name==='TypeError'?'本机服务连接中断，请检查启动窗口。若已进入保存阶段，请先核对「我的秀米」。':err.message;s.error=true}
- finally{busy=false;$('editable').inert=false;$('nav').inert=false;$('heading').inert=false;controls()}
+ finally{busy=false;$('direct').textContent='本机直连';$('editable').inert=false;$('nav').inert=false;$('heading').inert=false;controls()}
 }
 
 const input=$('files'),drop=$('drop');
@@ -284,18 +298,75 @@ document.addEventListener('click',e=>{
  if(d.toggle){s.disabled.has(d.toggle)?s.disabled.delete(d.toggle):s.disabled.add(d.toggle);markChange();controls();$('modules').querySelector('[data-toggle="'+d.toggle+'"]').focus({preventScroll:true})}
  if(d.removeFile!==undefined){const i=+d.removeFile,f=s.files.splice(i,1)[0];if(f.preview)URL.revokeObjectURL(f.preview);markChange();controls()}
 });
-$('send').onclick=generate;
-$('connection').onclick=()=>modal('连接与数据使用','<p class="muted" style="margin:14px 0">请用「启动工作台.cmd」运行本机网页。网页通过本机 Codex CLI 生成内容，提交的文字和缩略图会由当前账号配置的模型服务处理。秀米账号通过「配置秀米账号.cmd」在本机加密保存。</p><p>只有点击「生成到秀米」才会处理材料。匹配的图片将进入秀米图库，新稿可继续编辑。不会改动样稿或向公众号发送。</p><p class="muted" style="margin-top:12px">各版式的材料只在当前页面暂存，刷新会清空。固定文案保存在本浏览器。</p>');
-$('connection').textContent=live?'正在检测本机服务':'如何连接';
-if(live)fetch('/status').then(r=>r.json()).then(x=>{$('connection').textContent=!x.codex?'未找到 Codex':!x.account?'请设置秀米账号':'Codex · 已检测到本地配置'}).catch(()=>$('connection').textContent='服务未连接');
+function handoff(pack){
+ modal('任务包已生成',`
+  <div class="between package"><div><strong>${esc(pack.title)}</strong><p class="subtle">${esc(pack.name)} · ${pack.size} MB</p></div>
+   <a class="action" id="download" download="${pack.name}" href="${pack.url}">${icon('save',15)}下载 ZIP</a></div>
+  <p class="muted">${pack.warning?esc(pack.warning)+'。':''}请确认 ZIP 已下载。它包含本期材料，请只交给可信的 Agent。</p>
+  <div class="agents segments"><button id="codex" aria-pressed="true">Codex</button><button id="buddy" aria-pressed="false">WorkBuddy</button></div>
+  <p id="next"></p>
+  <details id="manual"><summary>查看写稿指令</summary><textarea readonly rows="5" aria-label="写稿指令" id="prompt">${esc(pack.prompt)}</textarea></details>
+  <p class="muted" id="copyResult" role="status"></p>
+  <div class="row dialogActions"><button class="btn" id="copy">复制指令</button>
+   <a class="btn solid" href="${esc(pack.href)}" id="openCodex">打开 Codex ${icon('link',15)}</a></div>
+ `);
+ function select(codex){
+  $('codex').setAttribute('aria-pressed',String(codex));
+  $('buddy').setAttribute('aria-pressed',String(!codex));
+  $('next').textContent=codex?'打开 Codex 后核对预填指令，确认发送。若没有唤起，请手动复制指令。若找不到文件，请附上刚下载的 ZIP。':'复制指令，打开 WorkBuddy 新对话，粘贴指令并附上刚下载的 ZIP，核对后发送。';
+  $('openCodex').hidden=!codex;
+  $('copy').classList.toggle('solid',!codex);
+  $('copyResult').textContent='';
+ }
+ $('codex').onclick=()=>select(true);
+ $('buddy').onclick=()=>select(false);
+ $('copy').onclick=async()=>{
+  const result=$('copyResult'),manual=$('manual'),field=$('prompt');
+  try{await navigator.clipboard.writeText(pack.prompt);result.textContent='已复制，请在 Agent 中粘贴并确认发送。'}
+  catch{manual.open=true;field.focus();field.select();result.textContent='已选中指令，请手动复制。'}
+ };
+ select(true);
+}
+async function createTransfer(){
+ if(busy)return;
+ const s=state();
+ if(!s.files.length&&!s.notes.trim()){toast('请先选择文件或填写活动材料');$('notes').focus();return}
+ if(!ids().some(id=>id!=='credit'))return toast('请启用至少一个正文模块');
+ busy=true;
+ for(const id of ['editable','nav','heading','connection'])$(id).inert=true;
+ applySettings();syncLabel('正在核对 GitHub 文案和规则…');
+ try{
+  const config=await getShared();
+  applyConfig(config);
+  $('send').textContent='正在打包…';
+  const {name,blob,prompt,href}=await buildTask(current,ids(),s.files,s.notes,localText(),revision);
+  clearTransfer(s);
+  s.pack={name,prompt,href,url:URL.createObjectURL(blob),size:(blob.size/1048576).toFixed(1),
+    title:col().name+' · '+tpl().type,warning:config.error?config.error+'，已使用'+config.source+'版本':''};
+  handoff(s.pack);
+  $('download').click();
+ }catch(err){toast(err.name==='Error'?err.message:'无法读取材料，请重新选择文件后重试')}
+ finally{
+  busy=false;
+  for(const id of ['editable','nav','heading','connection'])$(id).inert=false;
+  controls();
+ }
+}
+$('send').onclick=createTransfer;
+$('direct').onclick=generate;
+$('connection').onclick=()=>modal('用自己的 AI 生成秀米草稿',`
+ <ol class="instructions">
+ <li>选择栏目和版式，加入材料，核对前言并关闭不需要的模块。</li>
+ <li>点击「生成任务包」。把下载的 ZIP 和指令交给 Codex 或 WorkBuddy，在应用中确认发送，使用自己的账号和额度。</li>
+ <li>授权 Agent 操作已登录秀米的浏览器。保存后在对话中打开新稿链接。没有操作权限时，先取得成稿和配图清单。</li>
+ </ol>
+ <p class="muted">网页只从 GitHub 读取公开配置和写作规则。材料在浏览器内打包，刷新后清空，已下载的 ZIP 会保留。发送给 Agent 后，材料可能由其模型服务处理。只创建秀米草稿，不发布。</p>
+ ${live?'<p class="localHelp">已配置本机 Codex CLI 和秀米账号时，也可用「本机直连」直接写入新稿。文字和图片缩略图由本机配置的模型服务处理，选用的图片会上传到秀米。</p>':''}`);
 window.onbeforeunload=e=>{if(busy){e.preventDefault();e.returnValue=''}};
 localStatus();render(false);
-$('refreshText').hidden=!live;
 $('refreshText').onclick=()=>syncText(true);
-syncLabel(live?'正在同步 GitHub…':'离线预览 · 内置文案');
-if(live){
- syncText();
- setInterval(()=>syncText(),30000);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncText()});
- $('dialog').addEventListener('close',()=>syncText());
-}
+syncLabel('正在同步 GitHub…');
+syncText();
+setInterval(()=>syncText(),30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncText()});
+$('dialog').addEventListener('close',()=>syncText());

@@ -100,6 +100,16 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 .fileline span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fileline img{width:32px;height:32px;border-radius:5px;object-fit:cover}
 #notes{display:block;margin:10px 0 0;font-size:13px;min-height:62px}
+.package,#transferInfo{padding:13px 15px;background:var(--wash);border-radius:9px;margin:15px 0 10px;overflow-wrap:anywhere}
+#transferInfo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;font-size:13px;gap:5px}
+.agents{display:flex;margin:21px 0 13px}
+.agents button{flex:1;padding:8px}
+#manual{margin:12px 0 0;color:var(--muted);font-size:13px}
+#manual summary{cursor:pointer}
+#prompt{margin-top:8px;line-height:1.7}
+#copyResult:not(:empty),.localHelp{margin-top:13px;color:var(--deep)}
+.instructions{padding-left:20px;line-height:1.8}
+.instructions li+li{margin-top:8px}
 #fixedInfo{margin-top:17px;background:#f8f9f9;border:1px solid #eceeee;padding:13px 14px;border-radius:9px}
 #prefaceCard:not(:empty){padding-bottom:10px;margin-bottom:9px;border-bottom:1px solid var(--rule)}
 #prefaceCard .textclip{width:100%;margin-top:6px;overflow-wrap:anywhere}
@@ -132,3 +142,4 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 @keyframes rotate{to{transform:rotate(360deg)}}
 @media(min-width:1600px){main{grid-template-columns:245px 1fr minmax(510px,38%)}.panel{padding-inline:max(4vw,calc((62vw - 1065px)/2))}}
 @media(max-width:670px){#connection{max-width:78px;font-size:10px}#send{padding:8px 9px;font-size:12px}.logo{font-size:14px}.bar{padding:0 7px}.bar .row{gap:4px}.mark{height:26px;width:26px}#message{width:85%;text-align:center}}
+@media(max-width:500px){dialog{padding:18px}.bar{height:auto;min-height:60px;flex-wrap:wrap;gap:4px;padding:10px}.bar>.row:last-child{margin-left:auto}#connection{font-size:12px;margin-right:4px}}

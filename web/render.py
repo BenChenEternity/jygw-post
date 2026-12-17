@@ -3,7 +3,7 @@ import base64
 import json
 from pathlib import Path
 from emphasis import COLORS
-from shared_text import CATALOG, EDIT_URL, FILE, decode
+from shared_text import CATALOG, EDIT_URL, FILE, REPO, BRANCH, decode
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / 'frontend'
@@ -27,15 +27,23 @@ def render(config, token=''):
         'tower': '2238ff74',
         'inkColors': COLORS,
         'assets': assets,
+        'projectRepo': REPO,
+        'projectBranch': BRANCH,
+        'imageSources': json.loads((ROOT / 'web/images.json').read_text('utf-8')),
+        'taskGuide': (FRONTEND / 'task.md').read_text('utf-8'),
+        'defaultRules': (ROOT / 'config/writing-rules.md').read_text('utf-8'),
     }
     bundle = '\n'.join('const ' + key + '=' + js(value) + ';' for key, value in variables.items())
     html = (FRONTEND / 'index.html').read_text('utf-8')
     styles = (FRONTEND / 'style.css').read_text('utf-8')
-    app = (FRONTEND / 'app.js').read_text('utf-8').replace('__SERVICE_TOKEN__', token)
+    app = '\n'.join((FRONTEND / f).read_text('utf-8') for f in ('transfer.js', 'app.js'))
+    app = app.replace('__SERVICE_TOKEN__', token)
     return (html.replace('__EDIT_URL__', EDIT_URL).replace('/*STYLE*/', styles)
             .replace('/*APP*/', app).replace('/*BUNDLE*/', bundle))
 
 
 if __name__ == '__main__':
     page = render(decode((ROOT / FILE).read_bytes()))
-    (ROOT / '力工推文模板库.html').write_text(page, encoding='utf-8')
+    (ROOT / 'docs').mkdir(exist_ok=True)
+    for destination in (ROOT / 'docs/index.html', ROOT / '力工推文模板库.html'):
+        destination.write_text(page, encoding='utf-8', newline='\n')

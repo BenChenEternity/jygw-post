@@ -30,6 +30,9 @@ JygwStudio/
 *credentials*
 settings.json
 storage_state*.json
+jygw-*/
+result.json
+成稿.md
 /力工推文模板库.html
 /学院统一头图.gif
 /使用说明.md
