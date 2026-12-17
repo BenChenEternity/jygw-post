@@ -11,7 +11,7 @@ import threading
 from PIL import Image
 from xiumi_writer.browser import XiumiBrowser, AutomationError
 from author import Problem, selection, collect, contacts, write, schema, prompt
-from native import prepare, save, article, fixed
+from native import prepare, save, article, fixed, confirm_saved
 from preview import draft_preview
 from shared_text import TextStore
 import workbuddy
@@ -51,6 +51,7 @@ class Draft:
         self.digest = None
         self.reply = None
         self.saved = None
+        self.pending = {}
         self.plan = None
 
     def close(self):
@@ -104,7 +105,7 @@ class Draft:
         return dict(version=self.version, **output)
 
     def refresh(self, seen):
-        if self.reply is not None and not self.saved:
+        if self.reply is not None and not self.saved and not self.pending:
             raw = workbuddy.read_reply(self.reply, self.code)
             if raw is None:
                 if self.version:
@@ -120,7 +121,7 @@ class Draft:
 
     def publish(self, seen, notify, client_factory=None):
         if self.saved:
-            return dict(saved=self.saved)
+            return dict(saved=self.saved, verified=True)
         if not self.version or seen != self.version:
             raise Problem('请先查看当前版本的完整预览。')
         updated = self.refresh(seen)
@@ -131,6 +132,9 @@ class Draft:
                 # Login can take minutes. Re-check before even uploading images.
                 notify('正在确认秀米登录状态…')
                 client.login()
+                if self.pending:
+                    self.saved = confirm_saved(self.pending, notify, client)
+                    return dict(saved=self.saved, verified=True)
                 updated = self.refresh(seen)
                 if updated:
                     return updated
@@ -141,11 +145,12 @@ class Draft:
                         if not raw or sha256(raw).digest() != self.digest:
                             raise Problem('上传期间收到修改，未新建草稿。请确认最新预览后再发布。')
 
+                client.before_commit = check_revision
                 self.saved = save(self.plan, self.photos, notify, client,
-                                  verify_content=False, before_create=check_revision)
+                                  before_create=check_revision, pending=self.pending)
         except AutomationError as exc:
             raise Problem(str(exc)) from None
-        return dict(saved=self.saved)
+        return dict(saved=self.saved, verified=True)
 
 
 class Workspace:
@@ -183,7 +188,13 @@ class Workspace:
                 return updated
             return dict(desktop=item.copy_instruction())
         if action == 'publish':
-            result = item.publish(body.get('version'), notify)
+            try:
+                result = item.publish(body.get('version'), notify)
+            except Exception as exc:
+                if not item.pending:
+                    raise
+                reason = str(exc) if isinstance(exc, Problem) else '暂时无法核对秀米稿件，已保留本地预览。'
+                return dict(verified=False, checking=item.pending['url'], message=reason)
             if item.saved:
                 item.close()
             return result

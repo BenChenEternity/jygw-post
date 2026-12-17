@@ -65,8 +65,12 @@ def test_draft_cover_is_independent_of_first_body_image(key,cover):
                 assert data['cover'] not in str(rows)
             elif key!='pt1':
                 assert rows[1]['img1']['src']==data['cover']
+            self.paper=data
             return {'show_id':12345},data
-    assert '12345' in native.save(plan,{},lambda *args:None,DraftOnly(),verify_content=False)
+        def reload_saved(self,ident):
+            assert int(ident)==12345
+            return self.paper
+    assert '12345' in native.save(plan,{},lambda *args,**kwargs:None,DraftOnly())
 
 
 @pytest.mark.parametrize('key', SAMPLES)

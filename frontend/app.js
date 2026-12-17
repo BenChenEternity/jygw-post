@@ -146,7 +146,7 @@ function trackLocal(){
 }
 function clearPreview(s,discard=true){
  if(discard&&s.key)callHost('discard',{template:current,key:s.key}).catch(()=>{});
- Object.assign(s,{key:null,version:0,desktop:null,draft:null,pics:{},error:false,status:'',ok:false,link:'',blocked:false});
+ Object.assign(s,{key:null,version:0,desktop:null,draft:null,pics:{},error:false,status:'',ok:false,link:'',blocked:false,checking:''});
  trackLocal();
 }
 function markChange(){clearPreview(state());buttons()}
@@ -156,8 +156,8 @@ function buttons(){
  $('send').innerHTML=operation==='generate'?'正在生成…':waiting?(s.desktop.copied?'等待回稿…':'待复制'):icon('edit',16)+(s.draft?'重新生成':'生成');
  const publish=$('publish');
  publish.disabled=busy||!s.key||!s.version||s.blocked||!!s.link;
- publish.innerHTML=operation==='publish'?'正在发布…':s.link?'已存入秀米':icon('route',16)+'发布到秀米';
- publish.title=s.link?'已保存，请点击稿件链接查看':s.version?'仅新建秀米草稿，不群发':'请先生成并查看稿件';
+ publish.innerHTML=operation==='publish'?(s.checking?'正在核对…':'正在发布…'):s.link?'已存入秀米':s.checking?'重新核对原稿':icon('route',16)+'发布到秀米';
+ publish.title=s.link?'已保存，请点击稿件链接查看':s.checking?'只回读同一编号的稿件，不会再次创建':s.version?'仅新建秀米草稿，不群发':'请先生成并查看稿件';
 }
 function fileSize(bytes){
  if(bytes<1024)return bytes+' B';
@@ -180,8 +180,9 @@ function statusView(){
  box.hidden=!s.status&&!s.link;
  box.innerHTML='<div role="status">'+(s.ok?'✓ ':busy?'<i class="spin"></i>':'')+esc(s.status)+'</div>'+
  (s.link?'<a class="action" target="_blank" rel="noreferrer" href="'+esc(s.link)+'">'+(s.ok?'打开秀米新稿':s.error?'查看已保存的稿件':'查看最近一次保存的稿件')+icon('link',15)+'</a>':'')+
+ (s.checking&&!busy?'<a class="action" target="_blank" rel="noreferrer" href="'+esc(s.checking)+'">查看待核对稿件'+icon('link',15)+'</a>':'')+
  (s.draft?.notices?.length?'<details><summary>有 '+s.draft.notices.length+' 项材料需要核对</summary>'+s.draft.notices.map(m=>'<div>'+esc(m)+'</div>').join('')+'</details>':'');
- if(s.desktop&&!busy)showDesktop(box,s);
+ if(s.desktop&&!busy&&!s.checking)showDesktop(box,s);
 }
 function handoff(s,desktop){
  s.desktop=desktop;
@@ -356,7 +357,7 @@ function receivePreview(s,result){
 }
 async function refreshDraft(){
  const template=current,s=state(),key=s.key;
- if(busy||!key||!s.desktop||s.polling||document.hidden)return;
+ if(busy||!key||!s.desktop||s.checking||s.polling||document.hidden)return;
  s.polling=true;
  try{
   const result=await callHost('refresh',{template,key,version:s.version});
@@ -416,17 +417,23 @@ async function publish(){
  lockTask('publish');
  s.error=false;s.ok=false;
  const report=message=>{s.status=message;statusView()};
- report('正在确认预览版本…');
+ report(s.checking?'正在核对原稿，不会新建草稿…':'正在确认预览版本…');
  try{
-  const result=await callHost('publish',body,e=>report(e.message));
+  const result=await callHost('publish',body,e=>{
+   if(draftLink.test(e.checking))s.checking=e.checking;
+   report(e.message);
+  });
   if(result.plan){
    receivePreview(s,result);$('desk').scrollTop=0;
    s.status='收到第 '+s.version+' 版修改，尚未发布。请看新版预览，确认后再次点击发布。';
    s.ok=false;return;
   }
-  if(!draftLink.test(result.saved))throw Error('未收到有效链接，请先到「我的秀米」核对。');
-  s.link=result.saved;s.desktop=null;s.key=null;trackLocal();
-  s.status='第 '+s.version+' 版已保存为秀米草稿，未群发。';s.ok=true;
+  if(!result.verified||!draftLink.test(result.saved)){
+   if(draftLink.test(result.checking))s.checking=result.checking;
+   throw Error(result.message||'保存结果未经核对，已保留本机预览。');
+  }
+  s.checking='';s.link=result.saved;s.desktop=null;s.key=null;trackLocal();
+  s.status='第 '+s.version+' 版已保存并核对秀米草稿，未群发。';s.ok=true;
  }catch(err){
   s.error=true;s.status=err.message;
  }finally{

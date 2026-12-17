@@ -31,6 +31,7 @@ class XiumiBrowser:
         self.log = log
         self.pw = self.browser = self.context = self.page = None
         self.saved_url = None
+        self.before_commit = None
         self._logged_in = False
         self.session_saved = False
         self.failure_state = None
@@ -191,13 +192,13 @@ class XiumiBrowser:
                     if closed_at is not None:
                         raise AutomationError('未完成秀米登录。请重新打开官方登录窗口。') from None
                 if closed_at is not None:
-                    raise AutomationError('已取消秀米登录。需要时请重新点击生成。')
+                    raise AutomationError('已取消秀米登录。需要时请重新点击发布。')
                 next_refresh = now + 8
             if now >= next_notice:
                 self.log('正在等待秀米官方登录，请在弹出的窗口中完成扫码或登录。')
                 next_notice = now + 20
             self.page.wait_for_timeout(500)
-        raise AutomationError('等待秀米登录超过 5 分钟，已停止。请重新点击生成。')
+        raise AutomationError('等待秀米登录超过 5 分钟，已停止。请重新点击发布。')
 
     def login(self, *, fresh=False):
         """Validate a saved session in the editor. A missing or expired session opens official UI."""
@@ -350,52 +351,120 @@ class XiumiBrowser:
         return urls
 
     def save_new_draft(self, article, source_id):
-        self.stage = '新建草稿'
-        # Import only into an empty new editor. The template tab is never edited.
-        self.page = self.context.new_page()
-        self._go(EDITOR)
-        self.stage = '新建草稿：等待空白文稿'
-        self._wait_loaded(None)
+        """Create once from a checked snapshot, independent of later changes to the page."""
+        from .verification import ContentMismatch, check_paper, paper_content
         data = deepcopy(article)
-        for name in ('showId', 'owner'):
+        for name in ('showId', 'show_id', 'owner', 'authorAppendix'):
             data.pop(name, None)
-        appendix = data.get('$appendix', {})
+        appendix = data.setdefault('$appendix', {})
         for name in ('htmlForPreview', 'editingState'):
             appendix.pop(name, None)
-        self.stage = '新建草稿：填充组件'
-        self._service('''
-            const t = injector.get('tower');
-            if (t.require('showAgent').get()?.show_id) throw new Error('当前页面不是空白新草稿');
-            const manager = t.require('editingManager');
-            injector.get('$rootScope').$apply(() => manager.overwriteShowData(arg));
-            const error = injector.get('showDataManager').checkShowDataValid();
-            if (error) throw error;
-            return true;
-        ''', data)
-        self.page.get_by_placeholder('请输入图文的标题').wait_for(state='visible')
-        self.stage = '新建草稿：核对标题'
-        self.page.wait_for_function(
-            f"title => {INJECTOR}.get('showDataManager').data().title === title", arg=data['title'])
+        try:
+            paper_content(data)
+        except ContentMismatch as exc:
+            raise AutomationError(f'未提交秀米，{exc}。') from None
+        if self.saved_url:
+            raise AutomationError('这个窗口已创建过一篇草稿，已阻止重复提交。')
+        self._check_editor()
+        # The login/upload tab already points at /new. Do not open a second empty document.
+        self.stage = '等待新建编辑器'
+        try:
+            if not urlsplit(self.page.url).fragment.startswith('/paper/for/new/cube/'):
+                raise AutomationError('当前页面不是新建编辑器，已停止以保护原稿。')
+            self._wait_loaded(None)
+            self.page.get_by_placeholder('请输入图文的标题').wait_for(state='visible')
+            self.stage = '写入原生组件'
+            self._service('''
+                const tower = injector.get('tower');
+                if (tower.require('showAgent').get()?.show_id || tower.status().isSavingShowData)
+                    throw new Error('not a fresh editor');
+                const edit = tower.require('editingManager');
+                injector.get('$rootScope').$apply(() => edit.overwriteShowData(arg));
+                return true;
+            ''', data)
+            self.stage = '等待图文渲染'
+            rows = data['cubes'][0]['pages'][0]['layers'][0]['comps']['items']
+            self.page.wait_for_function('''expected => {
+                const t = angular.element(document.body).injector().get('tower');
+                const state = t.status(), doc = t.require('showDataManager').data();
+                const items = doc?.cubes?.[0]?.pages?.[0]?.layers?.[0]?.comps?.items;
+                const root = document.querySelector('.tn-paper-document-root');
+                return !state.show.initializing && !state.show.loadingData && !state.isSavingShowData &&
+                    doc?.title === expected.title && items?.length === expected.count &&
+                    root && root.childElementCount > 0 && !!(root.textContent.trim() || root.querySelector('img'));
+            }''', arg={'title': data['title'], 'count': len(rows)}, timeout=self.timeout_ms)
+            self.stage = '核对秀米编辑器中的文稿'
+            rendered = self._service('''
+                const model = injector.get('showDataManager');
+                const html = await injector.get('paperHtmlConverter')
+                    .transferContentToHTML('.tn-paper-document-root', 'xiumi');
+                if (typeof html !== 'string' || !html.trim()) throw new Error('empty preview');
+                model.propValue('cover', arg);
+                const paper = model.export();
+                return {paper, html};
+            ''', data['cover'])
+            check_paper(data, rendered['paper'])
+            from bs4 import BeautifulSoup
+            visible = BeautifulSoup(rendered['html'], 'html.parser')
+            if not visible.get_text(strip=True) and not visible.find('img'):
+                raise ContentMismatch('秀米页面的预览为空')
+            appendix['htmlForPreview'] = rendered['html']
+        except ContentMismatch as exc:
+            raise AutomationError(f'未提交秀米，{exc}。请保留本机预览。') from None
+        except PlaywrightError:
+            raise AutomationError(f'{self.stage}未完成，工作台未发起保存。请保留预览。') from None
+
+        if self.before_commit:
+            self.before_commit()
         self.stage = '保存草稿'
-        result = self._service('''
-            // The editor can infer the first body image while loading the components.
-            const paper = injector.get('showDataManager').data();
-            if (arg && paper.cover !== arg) paper.cover = arg;
-            return injector.get('tower').saveShow({forcedSaving:true});
-        ''', data.get('cover'), timeout_ms=180000)
-        if not result or not result.get('show_id') or result['show_id'] == source_id:
-            raise AutomationError('秀米没有返回新的草稿编号，保存未确认。')
-        self.saved_url = f"https://xiumi.us/studio/v5#/paper/for/{result['show_id']}/cube/0"
-        self.log(f'已保存新草稿：{self.saved_url}')
+        try:
+            # Pass showData explicitly. Otherwise saveShow re-exports mutable editor state
+            # after its async pre-save hooks, which can differ from the checked snapshot.
+            result = self._service('''
+                const t = injector.get('tower'), agent = t.require('showAgent');
+                const model = injector.get('showDataManager');
+                const rows = x => x?.cubes?.[0]?.pages?.[0]?.layers?.[0]?.comps?.items;
+                if (agent.get()?.show_id || !agent.shouldSaveAs() || t.status().isSavingShowData ||
+                    !arg.title?.trim() || !rows(arg)?.length || model.data().title !== arg.title ||
+                    rows(model.data())?.length !== rows(arg).length || !arg.$appendix?.htmlForPreview ||
+                    model.checkShowDataValid(arg, 'paper')) return {blocked:true};
+                const result = await t.saveShow({forcedSaving:true, refreshState:false,
+                                                showType:'paper', showData:arg});
+                return {show_id:result?.show_id};
+            ''', data, timeout_ms=180000)
+        except PlaywrightError:
+            raise AutomationError('秀米保存响应中断，结果未知。请先查看「我的秀米」，不要重复提交。') from None
+        if result and result.get('blocked'):
+            raise AutomationError('编辑器内容或保存状态已变化，未提交。请保留本地预览。')
+        ident = str((result or {}).get('show_id', ''))
+        if not ident.isascii() or not ident.isdecimal() or ident.startswith('0') or ident == str(source_id):
+            raise AutomationError('秀米没有返回有效的新稿编号，保存未确认。请先查看「我的秀米」。')
+        self.saved_url = f'https://xiumi.us/studio/v5#/paper/for/{ident}/cube/0'
         return result, data
 
     def reload_saved(self, show_id):
-        self.stage = '重新打开核验'
-        self.page = self.context.new_page()
-        self._go(EDITOR)
-        self._go(f'https://xiumi.us/studio/v5#/paper/for/{show_id}/cube/0')
-        self._wait_loaded(show_id)
-        return self.export_data()
+        """Read the server copy by its returned ID, never the open tab's working copy."""
+        self.stage = '回读秀米草稿'
+        self._check_editor()
+        try:
+            actual = self._service('''
+                const agent = injector.get('tower').require('showAgent');
+                const info = await agent.getShowInfo(arg);
+                if (!info || String(info.show_id) !== String(arg)) return null;
+                const url = info.editing_show_data_url || info.show_data_url;
+                if (!url) return null;
+                const paper = await agent.getShowData(url);
+                if (!paper?.cubes) return null;
+                const saved = {title:paper.title, desc:paper.desc, cover:paper.cover, cubes:paper.cubes};
+                if ('title' in info) saved.cardTitle = info.title;
+                if ('cover' in info) saved.cardCover = info.cover;
+                return saved;
+            ''', int(show_id), timeout_ms=20000)
+        except PlaywrightError:
+            raise AutomationError('暂时无法读取秀米服务端稿件') from None
+        if not actual:
+            raise AutomationError('秀米暂未返回这个编号的图文数据')
+        return actual
 
     def screenshot(self, path):
         self.page.wait_for_function('''() => {

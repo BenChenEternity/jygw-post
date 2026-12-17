@@ -163,10 +163,14 @@ def test_desktop_revisions_and_explicit_publish(desktop, monkeypatch):
             return {row['path']: 'https://img.xiumi.us/test' for row in doc['blocks']}
         def save_new_draft(self, data, source):
             saved.append(data['title'])
+            self.paper = data
             return dict(show_id=12345), data
+        def reload_saved(self, ident):
+            assert int(ident) == 12345
+            return self.paper
     monkeypatch.setattr(drafting, 'XiumiBrowser', lambda **kw: Client())
     for _ in range(2):
-        assert space.action('publish', ref, emit) == {'saved': link}
+        assert space.action('publish', ref, emit) == {'saved': link, 'verified': True}
     assert saved == ['修订稿'] and not path.exists()
     space.close()
 

@@ -1,5 +1,6 @@
 """Build editable Xiumi components from sanitized JYGW samples, never update an existing paper."""
 import json,re
+import time
 from collections import Counter
 from copy import deepcopy
 from urllib.parse import urlsplit
@@ -8,7 +9,8 @@ from emphasis import COLORS, MARK, body_runs, fixed_runs, styled
 
 from layouts import compose
 from xiumi_writer.jobs_template import information_list_html
-from xiumi_writer.verification import verify_saved
+from xiumi_writer.verification import check_paper, ContentMismatch
+from xiumi_writer.browser import AutomationError
 from author import HERE, Problem, catalog, guest_titles, sections, selection
 
 native=json.loads((HERE/'native.json').read_text('utf-8'))
@@ -245,7 +247,7 @@ def article(plan,urls):
     rows.extend(compose(plan, {**urls, **fixed}, native_list))
     return data
 
-def save(plan,photos,notify,client,*,verify_content=True,before_create=None):
+def save(plan, photos, notify, client, *, before_create=None, pending=None):
     selected=list(dict.fromkeys(i['ref'] for i in plan['flow'] if i['kind']=='image' and i['ref'] not in fixed))
     doc={'blocks':[deepcopy(photos[k]) for k in selected]}
     notify('正在检查秀米会话和图库容量')
@@ -258,16 +260,31 @@ def save(plan,photos,notify,client,*,verify_content=True,before_create=None):
     if before_create:
         before_create()
     notify('正在新建秀米图文并保存')
-    result,expected=client.save_new_draft(data,int(templates_ref(plan)))
+    result,_=client.save_new_draft(data,int(templates_ref(plan)))
     ident=str(result.get('show_id',''))
     if not re.fullmatch(r'[1-9]\d*',ident) or ident in old_ids:raise Problem('没有获得独立的新稿编号。')
     url=f'https://xiumi.us/studio/v5#/paper/for/{ident}/cube/0'
-    if not verify_content:
-        return url
-    notify('新稿已保存，正在重新打开核验',saved=url)
-    actual=client.reload_saved(result['show_id'])
-    verify_saved(expected,actual)
-    return url
+    receipt = dict(url=url, ident=ident, expected=data)
+    if pending is not None:
+        pending.update(receipt)
+    return confirm_saved(receipt, notify, client)
+
+
+def confirm_saved(receipt, notify, client):
+    # Only repeat reads. Never retry create or update inside a verification loop.
+    notify('秀米已返回编号，正在回读标题、正文、配图和封面…', checking=receipt['url'])
+    error = ''
+    for delay in (0, 1, 3):
+        if delay:
+            time.sleep(delay)
+        try:
+            actual = client.reload_saved(int(receipt['ident']))
+            check_paper(receipt['expected'], actual)
+            return receipt['url']
+        except (ContentMismatch, AutomationError) as exc:
+            error = str(exc)
+    raise Problem('保存后核验失败，' + error + '。本地预览已保留，重新核对不会创建新稿。')
+
 
 def templates_ref(plan):
     return catalog['templates'][plan['key']].get('ref',724511023)

@@ -73,7 +73,7 @@ for mode in (Fake,Broken):
         with mode() as client:native.save(output['plan'],draft.photos,emit,client)
     except author.Problem as exc:
         assert mode==Broken and '核验失败' in str(exc)
-        assert log[-1][1]['saved'].endswith('/12345/cube/0')
+        assert log[-1][1]['checking'].endswith('/12345/cube/0')
     else:assert mode==Fake
     finally:draft.close()
     plan=output['plan']
