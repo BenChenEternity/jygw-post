@@ -34,12 +34,12 @@ def service(monkeypatch, tmp_path):
         thread = threading.Thread(target=app.serve_forever, args=(0.05,), daemon=True)
         thread.start()
 
-        def send(path, method='GET', origin=server.SITE, **headers):
+        def send(path, method='GET', origin=server.SITE, data=None, **headers):
             connection = HTTPConnection(*app.server_address, timeout=5)
             connection.request(method, path, headers={
                 'Host': server.ADDRESS, 'Origin': origin, 'X-Jygw-Client': 'direct-v1',
                 'Content-Type': 'application/json', **headers
-            }, body=json.dumps({'notes': '测试', 'rules': '测试规则'}) if method == 'POST' else None)
+            }, body=json.dumps(data or {'notes': '测试', 'rules': '测试规则'}) if method == 'POST' else None)
             r = connection.getresponse()
             data = r.read()
             connection.close()
@@ -82,7 +82,8 @@ def test_only_official_origin_gets_one_time_write(service):
 
 def test_preflight_and_busy_guard(service):
     send, jobs = service
-    for path, method in [('/connect', 'GET'), ('/generate', 'POST')]:
+    for path, method in [('/connect', 'GET'), ('/generate', 'POST'),
+                         ('/desktop/open', 'POST'), ('/desktop/cancel', 'POST')]:
         request = {'Access-Control-Request-Method': method, 'Access-Control-Request-Private-Network': 'true'}
         status, headers, _ = send(path, 'OPTIONS', **request)
         assert status == 204 and headers['Access-Control-Allow-Origin'] == server.SITE
@@ -94,9 +95,32 @@ def test_preflight_and_busy_guard(service):
     assert jobs == []
 
 
+def test_desktop_requires_current_client_and_separate_control_key(service, monkeypatch):
+    send, jobs = service
+    monkeypatch.setattr(server.workbuddy, 'desktop_path', lambda: 'WorkBuddy.exe')
+    monkeypatch.setattr(server.workbuddy, 'installed', lambda: True)
+    info = json.loads(send('/connect')[2])
+    assert info['workbuddyMode'] == 'desktop-skill-v1' and info['workbuddySkill']
+    data = dict(agent='workbuddy')
+    raw = send('/generate', 'POST', data=data, **{'X-Local-Token': info['ticket']})[2]
+    assert json.loads(raw.splitlines()[-1])['error'] and not jobs
+    data['workbuddyMode'] = info['workbuddyMode']
+    send('/generate', 'POST', data=data, **{'X-Local-Token': server.issue_ticket()})
+    assert len(jobs) == 1 and jobs[0][0] == data
+    stop = threading.Event()
+    monkeypatch.setattr(server.workbuddy, '_pending', {'secret': stop})
+    auth = {'X-Local-Token': 'secret'}
+    assert send('/desktop/cancel', 'POST', origin='null', **auth)[0] == 403
+    assert send('/desktop/open', 'POST', **{'X-Local-Token': server.issue_ticket()})[0] == 403
+    assert not stop.is_set()
+    assert send('/desktop/cancel', 'POST', **auth)[0] == 200 and stop.is_set()
+    assert send('/desktop/cancel', 'POST', **auth)[0] == 403
+
+
 def test_web_action_and_fixed_startup_command(monkeypatch, tmp_path):
     html = server.render(server.TEXTS.default)
     assert '生成到秀米' in html and 'jygw-post://start' in html
+    assert '复制口令并打开 WorkBuddy' in html and '登录 WorkBuddy.cmd' not in html
     assert all(w not in html for w in ('生成任务包', '下载 ZIP', 'buildTask(', 'createTransfer(', 'codex://'))
     exe = tmp_path / '.venv/Scripts/pythonw.exe'
     exe.parent.mkdir(parents=True)

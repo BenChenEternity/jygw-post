@@ -5,13 +5,22 @@ const wakeLink='jygw-post://start';
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const materialExt=/\.(txt|docx|pptx|pdf|md|csv|jpe?g|gif|png|webp|bmp)$/i;
 const draftLink=/^https:\/\/xiumi\.us\/studio\/v5#\/paper\/for\/[1-9]\d*\/cube\/0$/;
-const agents={codex:'Codex',workbuddy:'WorkBuddy'};
+const agents={codex:'Codex',workbuddy:'WorkBuddy 桌面版'};
+const desktopMode='desktop-skill-v1';
 
 function checkAgent(info,agent){
  if(!Object.hasOwn(agents,agent))throw Error('请选择 Codex 或 WorkBuddy。');
- if(agent==='workbuddy'&&!Object.hasOwn(info,'workbuddy'))throw Error('本机排版程序版本较旧，暂不支持 WorkBuddy。请更新并重启本机工作台。');
+ if(agent==='workbuddy'&&info.workbuddyMode!==desktopMode)throw Error('本机排版程序版本较旧，无法使用桌面技能。请更新并重启本机工作台。');
  if(!info[agent])throw Error('本机未找到 '+agents[agent]+' 的写稿工具，请检查安装。');
+ if(agent==='workbuddy'&&!info.workbuddySkill)throw Error('请运行项目中的「安装力工写稿技能.cmd」，再使用 WorkBuddy 桌面版。');
  if(!info.account)throw Error('请在本机项目中运行「配置秀米账号.cmd」，完成首次配置后再生成。');
+}
+
+async function desktopAction(action,key){
+ if(!['open','cancel'].includes(action))throw Error('无效操作');
+ const response=await fetch(loopback+'/desktop/'+action,{method:'POST',credentials:'omit',
+  headers:{'X-Local-Token':key},redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000)});
+ if(!response.ok)throw Error('本次桌面任务已结束或本机无法响应。');
 }
 
 async function ticket(timeout){
@@ -69,6 +78,9 @@ async function writeDraft(key,body,receive){
   for(const line of chunks){
    if(!line.trim())continue;
    const event=JSON.parse(line);
+   if(event.heartbeat)continue;
+   if(event.desktop&&(body.agent!=='workbuddy'||!/^[0-9A-F]{8}$/.test(event.desktop.code)||
+      !/^[-_a-zA-Z0-9]{40,64}$/.test(event.desktop.key)))throw Error('桌面任务标识无效，已停止。');
    if(event.saved){
     if(!draftLink.test(event.saved)||saved&&saved!==event.saved)throw Error('新稿链接异常，请在「我的秀米」核对。');
     saved=event.saved;
@@ -88,7 +100,7 @@ function openLocalWithInputs(){
  const s=state();
  const target=window.open(loopback+'/#receive','_blank');
  if(!target){toast('请允许打开本机工作台窗口');return}
- const message={kind:'jygw-inputs',agent:agentId,template:current,disabled:[...s.disabled],
+ const message={kind:agentId==='workbuddy'?'jygw-desktop-inputs':'jygw-inputs',agent:agentId,template:current,disabled:[...s.disabled],
                 files:s.files,notes:s.notes,preface:localText()};
  function send(event){
   if(event.origin!==loopback||event.source!==target||event.data!=='jygw-ready')return;
@@ -107,7 +119,7 @@ function receiveInputs(){
   window.removeEventListener('message',receive);
   window.opener=null;
   const data=e.data;
-  if(!data||data.kind!=='jygw-inputs'||!Object.hasOwn(templates,data.template)||
+  if(!data||data.kind!==(data.agent==='workbuddy'?'jygw-desktop-inputs':'jygw-inputs')||!Object.hasOwn(templates,data.template)||
      !Array.isArray(data.files)||!data.files.every(f=>f instanceof File)||
      !Array.isArray(data.disabled)||typeof data.notes!=='string'||typeof data.preface!=='string')return;
   if(!Object.hasOwn(agents,data.agent))return;

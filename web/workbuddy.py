@@ -1,86 +1,67 @@
-"""Run the installed WorkBuddy writer in print mode, with data on stdin only."""
-import base64
+"""A short-lived exchange with the WorkBuddy desktop skill. No Tencent CLI or account access."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
+import threading
+import time
 
 from author import Problem
 
 ROOT = Path(__file__).resolve().parents[1]
-PROJECT_CLI = ROOT / '.local/workbuddy/node_modules/@tencent-ai/codebuddy-code/bin/codebuddy'
+SOURCE = ROOT / 'workbuddy/jygw-draft/SKILL.md'
+SKILL = Path.home() / '.workbuddy/skills/jygw-draft/SKILL.md'
+INBOX = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData/Local') / 'JygwDrafts'
+TIMEOUT = 15 * 60
+LIMIT = 2 * 1024 * 1024
+_lock = threading.Lock()
+_pending = {}
 
 
-def versions(folder):
-    def version(p):
-        return tuple(int(n) for n in re.findall(r'\d+', p.name))
-    if folder.is_dir():
-        yield from sorted((p for p in folder.iterdir() if re.fullmatch(r'\d[\d.-]*', p.name)),
-                          key=version, reverse=True)
-
-
-def desktop_folders():
-    if os.name == 'nt':
-        import winreg
-        try:
-            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r'workbuddy\shell\open\command') as key:
-                line = winreg.QueryValueEx(key, '')[0]
-            match = re.match(r'^"([^"]+\.exe)"', line, re.I)
-            if match and Path(match[1]).name.lower() == 'workbuddy.exe':
-                yield Path(match[1]).parent
-        except OSError:
-            pass
-        for var in ('LOCALAPPDATA', 'ProgramFiles'):
-            if os.environ.get(var):
-                root = Path(os.environ[var])
-                yield root / 'Programs/WorkBuddy'
-                yield root / 'WorkBuddy'
-    elif os.name == 'posix':
-        yield Path('/Applications/WorkBuddy.app/Contents')
-
-
-def workbuddy_command():
-    # Only trusted local configuration may select an executable. Never use a web parameter.
-    custom = Path(os.environ.get('JYGW_WORKBUDDY', ''))
-    if custom.is_absolute() and custom.is_file() and custom.suffix.lower() in ('.exe', ''):
-        return [str(custom)]
-    try:
-        node = next((p / 'node.exe' for p in versions(Path.home() / '.workbuddy/binaries/node/versions')
-                     if (p / 'node.exe').is_file()), None) or shutil.which('node')
-        if not node:
-            return None
-        if custom.is_absolute() and custom.is_file() and custom.suffix.lower() in ('.js', '.cjs', '.mjs'):
-            return [str(node), str(custom)]
-        if PROJECT_CLI.is_file():
-            return [str(node), str(PROJECT_CLI)]
-        if os.environ.get('APPDATA'):
-            npm = Path(os.environ['APPDATA']) / 'npm/node_modules/@tencent-ai/codebuddy-code/bin/codebuddy'
-            if npm.is_file():
-                return [str(node), str(npm)]
-        for root in desktop_folders():
-            for folder in (*versions(root / 'versions'), root):
-                for resources in ('resources', 'Resources'):
-                    dist = folder / resources / 'app.asar.unpacked/cli/dist'
-                    for name in ('codebuddy-lite-wb.mjs', 'codebuddy.js'):
-                        if (dist / name).is_file():
-                            return [str(node), str(dist / name)]
-    except OSError:
+def desktop_path():
+    if os.name != 'nt':
         return None
-    return None
+    import winreg
+    paths = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r'workbuddy\shell\open\command') as key:
+            value = winreg.QueryValueEx(key, '')[0]
+        match = re.match(r'^"([^"]+\.exe)"', value, re.I)
+        if match:
+            paths.append(Path(match[1]))
+    except OSError:
+        pass
+    for var in ('LOCALAPPDATA', 'ProgramFiles'):
+        if os.environ.get(var):
+            root = Path(os.environ[var])
+            paths.extend([root / 'Programs/WorkBuddy/WorkBuddy.exe', root / 'WorkBuddy/WorkBuddy.exe'])
+    return next((p for p in paths if p.is_absolute() and p.name.lower() == 'workbuddy.exe'
+                 and p.is_file()), None)
 
 
-def encode_input(request, shape, sheets):
-    spec = json.dumps(shape, ensure_ascii=False, separators=(',', ':'))
-    text = ('只返回一个符合以下 JSON Schema 的 JSON 对象，无代码围栏或说明。'
-            '请直接从附图读取照片编号。\n' + spec + '\n' + request)
-    content = [{'type': 'text', 'text': text}]
-    for sheet in sheets:
-        content.append({'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg',
-                        'data': base64.b64encode(sheet.read_bytes()).decode('ascii')}})
-    event = {'type': 'user', 'message': {'role': 'user', 'content': content}}
-    return (json.dumps(event, ensure_ascii=False) + '\n').encode('utf-8')
+def skill_text():
+    return SOURCE.read_text('utf-8').replace('%LOCALAPPDATA%/JygwDrafts', INBOX.as_posix())
+
+
+def installed():
+    try:
+        return SKILL.is_file() and SKILL.read_text('utf-8-sig') == skill_text()
+    except (OSError, UnicodeError):
+        return False
+
+
+def install():
+    if installed():
+        return
+    if SKILL.exists() or SKILL.is_symlink():
+        raise Problem('同名技能已存在且内容有差异，请先备份核对。没有覆盖原技能。')
+    SKILL.parent.mkdir(parents=True, exist_ok=True)
+    with SKILL.open('x', encoding='utf-8', newline='\n') as f:
+        f.write(skill_text())
 
 
 def validate(value, schema):
@@ -92,50 +73,123 @@ def validate(value, schema):
     return kind == 'string' and isinstance(value, str) and ('enum' not in schema or value in schema['enum'])
 
 
-def decode_output(out, shape):
-    final = None
-    for line in out.stdout.decode('utf-8-sig', 'replace').splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(event, dict) and event.get('type') == 'result':
-            final = event
-    if out.returncode or not final or final.get('is_error') or final.get('subtype', 'success') != 'success':
-        # Do not relay raw output, which may contain private text, local paths or account details.
-        why = (out.stderr.decode('utf-8', 'replace') + str(final or '')).lower()
-        if any(s in why for s in ('401', 'unauthenticated', 'not logged', 'login', 'log in', '登录', 'authenticat')):
-            raise Problem('WorkBuddy 需要命令行登录。请在项目中运行「登录 WorkBuddy.cmd」，完成后再试。未写入秀米。')
-        if any(s in why for s in ('quota', '429', '额度', '积分')):
-            raise Problem('WorkBuddy 当前额度不足或请求受限，未写入秀米。')
-        raise Problem('WorkBuddy 未完成撰稿，请检查登录、网络和版本。未写入秀米。')
-    value = final.get('structured_output') or final.get('result')
-    if isinstance(value, str):
-        text = value.strip()
-        fenced = re.fullmatch(r'```(?:json)?\s*(.*?)\s*```', text, re.I | re.S)
-        try:
-            value = json.loads(fenced[1] if fenced else text)
-        except ValueError:
-            value = None
+def instructions(code, request, shape, images):
+    sections = shape['properties']['sections']['properties']
+    rows = {}
+    for name, spec in sections.items():
+        props = spec['items']['properties']
+        rows[name] = [dict.fromkeys(props, '')]
+    sample = dict(job=code, title='', summary='', sections=rows, notices=[])
+    return (
+        f'# 力工写稿 {code}\n\n'
+        '只写本次任务。将下列样例中的空内容替换为正文，保留所有字段名和数组结构。'
+        '每个模块可有多条，缺少材料时保留空数组。每条的所有值都是字符串。'
+        'notices 是需要核对的事项组成的字符串数组。完成后一次性写入同目录 reply.json。\n\n'
+        + json.dumps(sample, ensure_ascii=False, indent=2)
+        + '\n\n本次联系表文件（与本文件同目录）为 ' + ('、'.join(images) or '无，image 一律留空')
+        + '。只可使用图片左上角的 P 编号。\n\n' + request + '\n'
+    )
+
+
+@contextmanager
+def exchange(request, shape, sheets):
+    INBOX.mkdir(parents=True, exist_ok=True)
+    code = secrets.token_hex(4).upper()
+    folder = INBOX / code
+    folder.mkdir()
+    try:
+        images = []
+        for i, source in enumerate(sheets, 1):
+            name = f'photos-{i}.jpg'
+            shutil.copyfile(source, folder / name)
+            images.append(name)
+        (folder / 'request.md').write_text(instructions(code, request, shape, images), encoding='utf-8')
+        yield code, folder / 'reply.json'
+    finally:
+        # Only remove the files this exchange owns. Never follow a replaced directory.
+        if not folder.is_symlink() and folder.resolve() == INBOX.resolve() / code:
+            for name in ['request.md', 'reply.json', *images]:
+                (folder / name).unlink(missing_ok=True)
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+
+
+def decode_reply(raw, code, shape):
+    try:
+        value = json.loads(raw.decode('utf-8-sig'))
+    except (ValueError, RecursionError):
+        raise Problem('桌面版返回的文件不是有效 JSON，未写入秀米。') from None
+    if not isinstance(value, dict) or value.pop('job', None) != code:
+        raise Problem('返回的任务码不匹配，未写入秀米。')
     if not validate(value, shape):
-        raise Problem('WorkBuddy 返回的稿件格式或配图编号不匹配，未写入秀米。请重新生成。')
+        raise Problem('桌面版返回的模块或配图编号不符合本次模板，未写入秀米。')
     return value
 
 
-def write_workbuddy(root, request, shape, sheets):
-    command = workbuddy_command()
-    if not command:
-        raise Problem('未找到 WorkBuddy 写稿工具，请检查桌面版是否已安装。')
-    args = [*command, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json',
-            '--verbose', '--tools', '', '--strict-mcp-config', '--no-session-persistence',
-            '--permission-mode', 'dontAsk', '--max-turns', '2',
-            '--system-prompt', '你是图文编辑，只返回所要求的 JSON，禁止执行命令、调用工具和访问外部文件。']
-    try:
-        out = subprocess.run(args, input=encode_input(request, shape, sheets), cwd=root,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360,
-                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    except subprocess.TimeoutExpired:
-        raise Problem('WorkBuddy 生成超过 6 分钟，未写入秀米。') from None
-    except OSError:
-        raise Problem('启动 WorkBuddy 失败，请检查本机安装目录。') from None
-    return decode_output(out, shape)
+def control(key, action):
+    """Only the active webpage can open this app or cancel its own pending request."""
+    with _lock:
+        stop = _pending.get(key)
+        if stop is None or stop.is_set():
+            return False
+        if action == 'cancel':
+            stop.set()
+            return True
+        if action != 'open':
+            return False
+        path = desktop_path()
+        if not path:
+            return False
+        try:
+            subprocess.Popen([str(path)], cwd=path.parent, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            return False
+        return True
+
+
+def write_workbuddy(root, request, shape, sheets, *, notify):
+    if not desktop_path() or not installed():
+        raise Problem('请先安装 WorkBuddy 桌面版，并运行「安装力工写稿技能.cmd」。')
+    key = secrets.token_urlsafe(32)
+    stop = threading.Event()
+    with exchange(request, shape, sheets) as (code, reply):
+        with _lock:
+            _pending[key] = stop
+        try:
+            notify('等待 WorkBuddy 桌面版交回稿件', desktop={'code': code, 'key': key})
+            deadline = time.monotonic() + TIMEOUT
+            ping = time.monotonic()
+            last = None
+            while time.monotonic() < deadline:
+                if stop.wait(0.5):
+                    raise Problem('已取消等待，未写入秀米。')
+                if time.monotonic() - ping >= 5:
+                    notify('', heartbeat=True)
+                    ping = time.monotonic()
+                if not reply.exists():
+                    continue
+                if (reply.is_symlink() or not reply.is_file() or reply.resolve() != INBOX.resolve() / code / 'reply.json'
+                        or reply.stat().st_nlink != 1 or reply.stat().st_size > LIMIT):
+                    raise Problem('桌面版返回文件无效，未写入秀米。')
+                try:
+                    with reply.open('rb') as f:
+                        current = f.read(LIMIT + 1)
+                except (PermissionError, FileNotFoundError):
+                    continue
+                if not current or current != last:
+                    last = current
+                    continue
+                result = decode_reply(current, code, shape)
+                with _lock:
+                    _pending.pop(key, None)
+                    if stop.is_set():
+                        raise Problem('已取消等待，未写入秀米。')
+                notify('已收到桌面版稿件，正在核验模板和配图')
+                return result
+            raise Problem('等待 WorkBuddy 超过 15 分钟，任务码已失效，未写入秀米。')
+        finally:
+            with _lock:
+                _pending.pop(key, None)

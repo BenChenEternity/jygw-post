@@ -92,7 +92,7 @@ function chooseAgent(value,remember){
  if(busy||!Object.hasOwn(agents,value))return;
  agentId=value;
  for(const radio of document.querySelectorAll('input[name="agent"]'))radio.checked=radio.value===value;
- $('writerName').textContent=agents[value];
+ $('writerName').textContent=value==='workbuddy'?'在 WorkBuddy 桌面版发送本次口令，稿件返回后自动排版。':'Codex 撰稿选图，按模板自动排版。';
  if(remember){try{localStorage.setItem(writerKey,value)}catch{}}
 }
 try{chooseAgent(localStorage.getItem(writerKey),false)}catch{}
@@ -176,6 +176,32 @@ function statusView(){
  box.innerHTML='<div role="status">'+(busy?'<i class="spin"></i>':'')+esc(s.status)+'</div>'+
  (s.link?'<a class="action" target="_blank" rel="noreferrer" href="'+esc(s.link)+'">'+(s.ok?'打开秀米新稿':s.error?'查看已保存的稿件':'查看最近一次保存的稿件')+icon('link',15)+'</a>':'')+
  (s.draft?.notices?.length?'<details open><summary>有 '+s.draft.notices.length+' 项需要核对</summary>'+s.draft.notices.map(m=>'<div>'+esc(m)+'</div>').join('')+'</details>':'');
+ if(busy&&s.desktop)showDesktop(box,s.desktop);
+}
+function showDesktop(box,{code,key}){
+ const phrase='力工写稿 '+code;
+ box.insertAdjacentHTML('beforeend',`<div class="desktopJob">
+  <p>点击下方按钮，在 WorkBuddy 新建任务，按 Ctrl+V 粘贴口令并回车发送。保持网页打开，稿件返回后会自动排版并保存到秀米草稿。</p>
+  <input aria-label="本次写稿口令" id="desktopPhrase" readonly value="${esc(phrase)}">
+  <div class="between"><button class="btn solid" id="desktopOpen">复制口令并打开 WorkBuddy</button>
+   <button class="action" id="desktopCancel">取消等待</button></div>
+  <p id="desktopHint" role="status" class="subtle">口令 15 分钟内有效，无需附加材料。取消等待只会停止工作台建稿。</p>
+ </div>`);
+ const field=$('desktopPhrase'),hint=$('desktopHint'),open=$('desktopOpen'),cancel=$('desktopCancel');
+ field.onclick=()=>field.select();
+ open.onclick=async()=>{
+  open.disabled=true;
+  try{await navigator.clipboard.writeText(phrase)}
+  catch{field.focus();field.select();hint.textContent='浏览器未允许复制。请手动复制选中的口令，在 WorkBuddy 中发送。';open.disabled=false;return}
+  hint.textContent='口令已复制。请在 WorkBuddy 中粘贴并发送。';
+  try{await desktopAction('open',key)}catch{hint.textContent='口令已复制，请手动打开 WorkBuddy 桌面版并发送。'}
+  finally{open.disabled=false}
+ };
+ cancel.onclick=async()=>{
+  cancel.disabled=true;
+  try{await desktopAction('cancel',key);hint.textContent='正在停止等待。'}
+  catch{cancel.disabled=false;hint.textContent='未能确认取消，请查看任务状态，避免重复提交。'}
+ };
 }
 function addFiles(files){
  if(busy)return;
@@ -278,10 +304,12 @@ async function generate(){
   const [files,shared]=await Promise.all([Promise.all(s.files.map(readFile)),getShared()]);
   applyConfig(shared);
   const body={agent,template:current,enabled:ids(),notes:s.notes,files,rules:writingRules};
+  if(agent==='workbuddy')body.workbuddyMode=desktopMode;
   if(localText()&&tpl().text)body.preface=localText();
   s.link='';s.draft=null;s.pics={};submitted=true;
   report('正在准备秀米图文…');
   await writeDraft(key,body,e=>{
+   s.desktop=e.desktop||null;
    if(e.config)applyConfig(e.config);
    if(e.plan){s.draft=e.plan;s.pics=e.previews;updatePaper();$('desk').scrollTop=0}
    if(e.saved)s.link=e.saved;
@@ -291,7 +319,7 @@ async function generate(){
   s.status=err.name==='TypeError'?(submitted?'本机连接中断，请先到「我的秀米」核对是否已有新稿。':'无法读取本期材料，请检查文件。'):err.message;
   s.error=true;
  }finally{
-  busy=false;
+  busy=false;s.desktop=null;
   for(const id of ['editable','nav','heading','connection'])$(id).inert=false;
   controls();
  }
@@ -328,7 +356,7 @@ $('connection').onclick=()=>{
  <li>本次使用 ${agents[agentId]} 撰稿选图，程序按模板新建图文并重新打开核验。点击「打开秀米新稿」继续编辑。</li>
  </ol>
  <p class="muted">仅创建草稿，不发布、不覆盖旧稿。活动文字、文件名和图片缩略图会由所选工具的模型服务处理，选用的图片会上传到秀米。不会自动切换工具。材料与账号不会上传到 GitHub。</p>
- <p class="localHelp">请先配置秀米账号并登录所选写稿工具。${agentId==='workbuddy'?'WorkBuddy 使用腾讯命令行，首次认证可运行项目中的「登录 WorkBuddy.cmd」。':''}网页版可用「启用网页唤起.cmd」开启按需启动。</p>
+ <p class="localHelp">请先配置秀米账号并登录所选写稿工具。${agentId==='workbuddy'?'首次使用请运行「安装力工写稿技能.cmd」。生成时复制本次口令，在 WorkBuddy 桌面版新建对话并发送。请在 15 分钟内完成。':''}网页版可用「启用网页唤起.cmd」开启按需启动。</p>
  <p class="localHelp" role="status" id="diagnosis"></p>
  <div class="row dialogActions"><a class="action" target="_blank" rel="noreferrer" href="https://github.com/BenChenEternity/jygw-post#readme">查看配置说明 ↗</a><button class="btn" id="check">检测本机连接</button></div>`);
  const check=$('check'),box=$('diagnosis');

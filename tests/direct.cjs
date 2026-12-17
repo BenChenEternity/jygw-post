@@ -22,11 +22,14 @@ const env={live:false,location:{origin:site},AbortSignal,TextDecoderStream,setTi
   posts++;
   return new Response(events.map(e=>JSON.stringify(e)).join('\n'));
  }};
-const api=vm.runInNewContext(code+';({connect,writeDraft,checkAgent})',env);
+const api=vm.runInNewContext(code+';({connect,writeDraft,checkAgent,desktopAction})',env);
 async function test(){
- api.checkAgent({codex:false,workbuddy:true,account:true},'workbuddy');
+ const ready={codex:false,workbuddy:true,workbuddyMode:'desktop-skill-v1',workbuddySkill:true,account:true};
+ api.checkAgent(ready,'workbuddy');
+ assert.throws(()=>api.checkAgent({workbuddy:true,account:true},'workbuddy'),/版本较旧/);
+ assert.throws(()=>api.checkAgent({...ready,workbuddySkill:false},'workbuddy'),/安装力工写稿技能/);
  assert.throws(()=>api.checkAgent({codex:true,account:true},'workbuddy'),/版本较旧/);
- assert.throws(()=>api.checkAgent({workbuddy:false,codex:true,account:true},'workbuddy'),/未找到 WorkBuddy/);
+ assert.throws(()=>api.checkAgent({...ready,workbuddy:false},'workbuddy'),/未找到 WorkBuddy/);
  assert.throws(()=>api.checkAgent({workbuddy:true,codex:false,account:true},'codex'),/未找到 Codex/);
  assert.throws(()=>api.checkAgent({account:true},'__proto__'),/请选择/);
  const key=await api.connect(()=>{});
@@ -43,5 +46,23 @@ async function test(){
  events=[{verified:true}];
  await assert.rejects(run,/未收到新稿链接/);
  assert.equal(posts,4);
+ const desktop={key:'k'.repeat(43),code:'12AF89C0'};
+ const received=[];
+ events=[{desktop},{heartbeat:true},{verified:true,saved:draft}];
+ await api.writeDraft(key,{notes:'测试材料',agent:'workbuddy'},e=>received.push(e));
+ assert.equal(received.length,2);
+ assert.equal(received[0].desktop.code,desktop.code);
+ await assert.rejects(run,/桌面任务标识/);
+ events=[{desktop:{...desktop,code:'invalid'}}];
+ await assert.rejects(()=>api.writeDraft(key,{notes:'测试材料',agent:'workbuddy'},()=>{}),/桌面任务标识/);
+ env.fetch=async(url,options)=>{
+  assert.equal(url,local+'/desktop/open');
+  assert.equal(options.method,'POST');
+  assert.equal(options.headers['X-Local-Token'],desktop.key);
+  assert.equal(options.body,undefined);
+  return Response.json({ok:true});
+ };
+ await api.desktopAction('open',desktop.key);
+ await assert.rejects(()=>api.desktopAction('other',desktop.key),/无效操作/);
 }
 test().catch(err=>{console.error(err);process.exitCode=1});

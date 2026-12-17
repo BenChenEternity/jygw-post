@@ -10,7 +10,8 @@ sys.path.insert(0,str(BASE))
 from xiumi_writer.config import credentials_path,load_credentials
 from xiumi_writer.browser import XiumiBrowser
 from author import Problem,selection,collect,contacts,write,schema,prompt,codex_path
-from workbuddy import workbuddy_command,write_workbuddy
+import workbuddy
+from workbuddy import write_workbuddy
 from native import prepare,save,article,fixed
 from shared_text import TextStore
 from render import render
@@ -44,7 +45,7 @@ def authorize(origin,key):
     if origin!=SITE or not key:return False
     with TICKET_LOCK:return TICKETS.pop(key,0)>time.monotonic()
 
-AGENTS={'codex':'Codex','workbuddy':'WorkBuddy'}
+AGENTS={'codex':'Codex','workbuddy':'WorkBuddy 桌面版'}
 
 
 def selected_agent(data):
@@ -56,8 +57,6 @@ def selected_agent(data):
 
 def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=load_credentials,config=None):
     agent=selected_agent(data)
-    if writer is None:
-        writer=write_workbuddy if agent=='workbuddy' else write
     editions=(config or TEXTS.default)['templates']
     key,t,fields=selection(data,editions)
     if set(fields)=={'credit'}:raise Problem('请至少勾选一个正文模块。')
@@ -70,9 +69,16 @@ def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=l
         folder=Path(temp)
         source,photos=collect(data,folder)
         sheets=contacts(folder,photos)
-        notify(f'已整理 {len(photos)} 张图片，正在使用本机 {AGENTS[agent]} 撰稿和选图')
+        notify(f'已整理 {len(photos)} 张图片，正在准备 {AGENTS[agent]} 写稿材料')
         rules=(config or {}).get('rules','')
-        result=writer(folder,prompt(key,t,fields,source,photos,rules),schema(fields,photos),sheets)
+        request=prompt(key,t,fields,source,photos,rules,desktop=agent=='workbuddy')
+        args=(folder,request,schema(fields,photos),sheets)
+        if writer is not None:
+            result=writer(*args)
+        elif agent=='workbuddy':
+            result=write_workbuddy(*args,notify=notify)
+        else:
+            result=write(*args)
         plan=prepare(data,result,photos,source,editions)
         if config and config.get('error'):
             plan['notices'].insert(0,config['error']+'，本稿采用'+config['source']+'文案，请核对前言和署名。')
@@ -98,14 +104,15 @@ def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=l
         notify('已保存并核验秀米新稿',saved=link,verified=True)
 
 def http_info():
-    return {'service':'jygw-studio','codex':bool(codex_path()),'workbuddy':bool(workbuddy_command()),
+    return {'service':'jygw-studio','codex':bool(codex_path()),'workbuddy':bool(workbuddy.desktop_path()),
+            'workbuddyMode':'desktop-skill-v1','workbuddySkill':workbuddy.installed(),
             'account':credentials_path().is_file()}
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def cors(self):
         return (self.headers.get('Host')==ADDRESS and self.headers.get('Origin')==SITE
-                and self.path in ('/connect','/generate'))
+                and self.path in ('/connect','/generate','/desktop/open','/desktop/cancel'))
     def end_headers(self):
         if self.cors():
             self.send_header('Access-Control-Allow-Origin',SITE)
@@ -146,6 +153,12 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(snapshot,ensure_ascii=False).encode())
         else:self.send_error(404)
     def do_POST(self):
+        if self.path in ('/desktop/open','/desktop/cancel'):
+            if (self.headers.get('Host')!=ADDRESS or self.headers.get('Origin') not in (ORIGIN,SITE)
+                    or not workbuddy.control(self.headers.get('X-Local-Token'),self.path.split('/')[-1])):
+                return self.send_error(403)
+            self.send(200,'application/json');self.wfile.write(b'{"ok":true}')
+            return
         if (self.path!='/generate' or self.headers.get('Host')!=ADDRESS
             or self.headers.get_content_type()!='application/json'
             or not authorize(self.headers.get('Origin'),self.headers.get('X-Local-Token'))):return self.send_error(403)
@@ -163,7 +176,11 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data,dict):raise Problem('请检查提交的材料。')
             agent=selected_agent(data)
             if agent=='codex' and not codex_path():raise Problem('本机未找到 Codex，请检查安装环境。')
-            if agent=='workbuddy' and not workbuddy_command():raise Problem('本机未找到 WorkBuddy 写稿工具，请检查安装环境。')
+            if agent=='workbuddy':
+                if data.get('workbuddyMode')!='desktop-skill-v1':
+                    raise Problem('请刷新网页后使用 WorkBuddy 桌面版。')
+                if not workbuddy.desktop_path():raise Problem('未检测到 WorkBuddy 桌面版。')
+                if not workbuddy.installed():raise Problem('请运行「安装力工写稿技能.cmd」完成一次性安装。')
             if not credentials_path().is_file():raise Problem('请先运行「配置秀米账号.cmd」保存本机秀米账号。')
             emit('正在同步 GitHub 固定文案和署名')
             snapshot={**TEXTS.refresh(force=True)}
