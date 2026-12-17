@@ -25,6 +25,11 @@ def prepare(payload, result, photos, source,editions=None):
     title=MARK.sub(r'\1',result.get('title','').strip())
     if not title or len(title)>150:raise Problem('标题缺失或过长，未写入秀米。')
     notices=[str(s)[:300] for s in result.get('notices',[])][:40]
+    def missing_notice(block, message):
+        # Keep the writer's more specific explanation when it already covers the omission.
+        if not any(block in note and re.search(r'未提供|未列明|未给出|留空|缺少|缺失|未填|未明确|暂缺',note)
+                   for note in notices):
+            notices.append(message)
     plan=[]
     terms=sorted({m[1].strip() for m in MARK.finditer(source) if 2<=len(m[1].strip())<=150},key=len,reverse=True)[:400]
     def put(kind,text='',**extra):
@@ -67,7 +72,11 @@ def prepare(payload, result, photos, source,editions=None):
             byline='\n'.join(f'{role}  |  {name}' for role,name in names.items() if name)
             if byline:put('credit',byline)
             missing=[label for label,name in names.items() if not name]
-            if missing:notices.append('未提供以下署名，已略去：'+'、'.join(missing)+'。')
+            if missing:
+                if len(missing)==len(names):
+                    missing_notice('署名','未提供署名，已略去'+'、'.join(missing)+'。')
+                else:
+                    notices.append('署名中缺少'+'、'.join(missing)+'，已略去。')
             continue
         is_guest=block in guest_titles
         if is_guest:
@@ -94,7 +103,7 @@ def prepare(payload, result, photos, source,editions=None):
             if role=='选图' and not e['image']:continue
             if any(e[k] for k in ('text','image','heading','url')):valid.append(e)
         if not valid:
-            notices.append('未填入「'+block+'」，请核对本期材料。');continue
+            missing_notice(block,'未填入「'+block+'」，请核对本期材料。');continue
         if key=='hj1' and id=='b0' and 'b1' in fields:continue
         if id!='credit':any_content=True
         if key=='hj1' and id=='b1':
@@ -173,8 +182,10 @@ def article(plan,urls):
             cells=[a for _,a in _walk(pref) if isinstance(a,dict) and a.get('type')=='text']
             cells[0]['text']=_render_heading(cells[0]['text'],item['title'])
             cells[0]['style']['color']='#ac0c0c' if plan['key']=='yl2' else color
-            cells[1]['style']['color']='#6b6b6b' if plan['key'] in ('yl2','qc2') else '#3e3e3e'
-            cells[1]['text']=''.join('<p style="text-indent:2em;">'+(styled(q) or '<br>')+'</p>' for q in split_runs(item['runs']))
+            # Keep the paragraph color explicit when the editor drops a default component color.
+            ink='#6b6b6b' if plan['key'] in ('yl2','qc2') else '#3e3e3e'
+            cells[1]['style'].pop('color',None)
+            cells[1]['text']=''.join(f'<p style="text-indent:2em;color:{ink};">'+(styled(q) or '<br>')+'</p>' for q in split_runs(item['runs']))
             rows.append(pref)
         elif kind=='end':rows.append(deepcopy(native['end']))
         elif kind=='poem':
@@ -199,7 +210,7 @@ def article(plan,urls):
     flush()
     return data
 
-def save(plan,photos,notify,client):
+def save(plan,photos,notify,client,*,verify_content=True):
     selected=list(dict.fromkeys(i['ref'] for i in plan['flow'] if i['kind']=='image' and i['ref'] not in fixed))
     doc={'blocks':[deepcopy(photos[k]) for k in selected]}
     notify('正在登录秀米并核对图库容量')
@@ -213,6 +224,8 @@ def save(plan,photos,notify,client):
     ident=str(result.get('show_id',''))
     if not re.fullmatch(r'[1-9]\d*',ident) or ident in old_ids:raise Problem('没有获得独立的新稿编号。')
     url=f'https://xiumi.us/studio/v5#/paper/for/{ident}/cube/0'
+    if not verify_content:
+        return url
     notify('新稿已保存，正在重新打开核验',saved=url)
     actual=client.reload_saved(result['show_id'])
     verify_saved(expected,actual)

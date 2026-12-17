@@ -140,6 +140,8 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 .credit{white-space:pre-line}.textclip{text-align:left}
 .job{background:var(--wash);color:var(--accent);border-radius:9px;padding:13px 16px;margin-top:14px;overflow-wrap:anywhere}
 .job a{font-weight:600;margin-top:5px}
+.job.ok{color:#126b52;background:#eff8f3}
+.job.ok [role=status]{font-weight:600}
 .desktopJob{margin-top:10px;color:var(--fg);font-size:13px;line-height:1.75}
 .desktopJob input{display:block;width:100%;margin:10px 0;padding:9px 12px;font-size:15px;font-weight:600;color:var(--accent);letter-spacing:.6px}
 .desktopJob .between{flex-wrap:wrap;gap:10px}

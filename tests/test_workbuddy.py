@@ -169,6 +169,29 @@ def test_no_fallback_when_workbuddy_fails(monkeypatch):
             server.selected_agent(dict(agent=bad))
 
 
+def test_saved_completion_keeps_link_without_reopening_or_duplicate_notices():
+    class Draft:
+        stage = '保存草稿'
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def login(self): pass
+        def upload_images(self, doc): return {}
+        def save_new_draft(self, data, source_id):
+            return {'show_id': 12345}, data
+        def reload_saved(self, ident):
+            pytest.fail('The web flow must stop after obtaining the new draft ID')
+
+    notes = ['未提供具体院友姓名，嘉宾介绍留空。', '未提供报名问卷，留空。',
+             '材料未列明署名人员。', '请核实活动时间和地点。']
+    events = []
+    server.stream_job(dict(template='yl1', enabled=['b0','b2','b4','credit'], notes='测试', completion='saved'),
+                      lambda msg, **kw: events.append(kw),
+                      writer=lambda *args: dict(sample(), notices=notes),
+                      client_factory=lambda *a, **kw: Draft(), credentials=lambda: None)
+    assert next(e['plan'] for e in events if 'plan' in e)['notices'] == notes
+    assert events[-1] == dict(saved='https://xiumi.us/studio/v5#/paper/for/12345/cube/0', created=True)
+
+
 def test_desktop_stream_through_native_layout_with_simulated_save(desktop, monkeypatch):
     # Use real HTTP, document collection, temporary files, reply validation and native layout.
     # Simulate only the desktop's response, shared config and the remote Xiumi boundary.

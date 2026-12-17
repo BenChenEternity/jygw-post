@@ -11,7 +11,7 @@ def _canonical(value):
                 continue
             if key == 'text' and value.get('type') == 'text':
                 result[key] = str(BeautifulSoup(item, 'html.parser'))
-            elif key == 'src' and value.get('type') == 'image' and isinstance(item, str):
+            elif (key == 'cover' or (key == 'src' and value.get('type') == 'image')) and isinstance(item, str):
                 result[key] = 'https:' + item if item.startswith('//') else item
             else:
                 result[key] = _canonical(item)

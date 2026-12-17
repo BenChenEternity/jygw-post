@@ -80,6 +80,12 @@ async function test(){
  events=[{verified:true}];
  await assert.rejects(run,/未收到新稿链接/);
  assert.equal(posts,4);
+ events=[{created:true,saved:draft}];
+ await run();
+ events=[{created:true}];
+ await assert.rejects(run,/未收到新稿链接/);
+ events=[{created:true,saved:'https://example.org/'}];
+ await assert.rejects(run,/链接异常/);
  const desktop={key:'k'.repeat(43),code:'12AF89C0'};
  const received=[];
  events=[{desktop},{heartbeat:true},{verified:true,saved:draft}];

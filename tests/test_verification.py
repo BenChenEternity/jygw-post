@@ -67,3 +67,12 @@ def test_different_image_processing_is_not_ignored():
     b['cubes'][0]['pages'][0]['layers'][0]['comps']['items'][1]['img1']['src'] += '?crop=100x100'
     with pytest.raises(ValueError):
         verify_saved(a, b)
+
+
+def test_cover_allows_only_equivalent_url_changes():
+    a = dict(sample(), cover='https://img.xiumi.us/cover.gif')
+    b = dict(a, cover='//img.xiumi.us/cover.gif')
+    assert verify_saved(a, b)['verified']
+    b['cover'] += '?crop=100x100'
+    with pytest.raises(ValueError, match='/cover'):
+        verify_saved(a, b)

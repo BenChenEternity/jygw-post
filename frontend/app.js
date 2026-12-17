@@ -178,9 +178,9 @@ function statusView(){
  const s=state(),box=$('status');
  box.className='job '+(s.error?'fail':s.ok?'ok':'');
  box.hidden=!s.status&&!s.link;
- box.innerHTML='<div role="status">'+(busy?'<i class="spin"></i>':'')+esc(s.status)+'</div>'+
+ box.innerHTML='<div role="status">'+(s.ok?'✓ ':busy?'<i class="spin"></i>':'')+esc(s.status)+'</div>'+
  (s.link?'<a class="action" target="_blank" rel="noreferrer" href="'+esc(s.link)+'">'+(s.ok?'打开秀米新稿':s.error?'查看已保存的稿件':'查看最近一次保存的稿件')+icon('link',15)+'</a>':'')+
- (s.draft?.notices?.length?'<details open><summary>有 '+s.draft.notices.length+' 项需要核对</summary>'+s.draft.notices.map(m=>'<div>'+esc(m)+'</div>').join('')+'</details>':'');
+ (s.draft?.notices?.length?'<details><summary>有 '+s.draft.notices.length+' 项材料需要核对</summary>'+s.draft.notices.map(m=>'<div>'+esc(m)+'</div>').join('')+'</details>':'');
  if(busy&&s.desktop)showDesktop(box,s.desktop);
 }
 function showDesktop(box,{code,key}){
@@ -309,7 +309,7 @@ async function generate(){
   report('正在读取本期材料和写稿规则…');
   const [files,shared]=await Promise.all([Promise.all(s.files.map(readFile)),getShared()]);
   applyConfig(shared);
-  const body={agent,template:current,enabled:ids(),notes:s.notes,files,rules:writingRules};
+  const body={agent,template:current,enabled:ids(),notes:s.notes,files,rules:writingRules,completion:'saved'};
   if(agent==='workbuddy')body.workbuddyMode=desktopMode;
   if(localText()&&tpl().text)body.preface=localText();
   s.link='';s.draft=null;s.pics={};submitted=true;
@@ -319,7 +319,7 @@ async function generate(){
    if(e.config)applyConfig(e.config);
    if(e.plan){s.draft=e.plan;s.pics=e.previews;updatePaper();$('desk').scrollTop=0}
    if(e.saved)s.link=e.saved;
-   s.status=e.message;s.error=!!e.error;s.ok=!!e.verified;statusView();
+   s.status=e.message;s.error=!!e.error;s.ok=!!(e.created||e.verified);statusView();
   });
  }catch(err){
   s.status=err.name==='TypeError'?(submitted?'本机连接中断，请先到「我的秀米」核对是否已有新稿。':'无法读取本期材料，请检查文件。'):err.message;
@@ -359,7 +359,7 @@ $('connection').onclick=()=>{
  <ol class="instructions">
  <li>选择栏目、版式和写稿工具，拖入材料或粘贴文字，核对前言并关闭不需要的模块。</li>
  <li>点击「生成到秀米」。若浏览器询问，请允许打开本机排版程序和访问本机。生成期间保持此页面打开。</li>
- <li>本次使用 ${agents[agentId]} 撰稿选图，程序按模板新建图文并重新打开核验。点击「打开秀米新稿」继续编辑。</li>
+ <li>本次使用 ${agents[agentId]} 撰稿选图，程序按模板新建图文。秀米返回新稿编号后，点击「打开秀米新稿」核对内容和排版。</li>
  </ol>
  <p class="muted">仅创建草稿，不发布、不覆盖旧稿。活动文字、文件名和图片缩略图会由所选工具的模型服务处理，选用的图片会上传到秀米。不会自动切换工具。材料与账号不会上传到 GitHub。</p>
  <p class="localHelp">请先配置秀米账号并登录所选写稿工具。${agentId==='workbuddy'?'首次使用请运行「安装力工写稿技能.cmd」。生成时复制本次口令，在 WorkBuddy 桌面版新建对话并发送。请在 15 分钟内完成。':''}网页版可用「启用网页唤起.cmd」开启按需启动。</p>

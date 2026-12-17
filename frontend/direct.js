@@ -85,8 +85,10 @@ async function writeDraft(key,body,receive){
     if(!draftLink.test(event.saved)||saved&&saved!==event.saved)throw Error('新稿链接异常，请在「我的秀米」核对。');
     saved=event.saved;
    }
-   if(event.verified&&!saved)throw Error('未收到新稿链接，请在「我的秀米」核对。');
+   if((event.created||event.verified)&&!saved)throw Error('未收到新稿链接，请在「我的秀米」核对。');
+   if(event.error&&saved)event.message='秀米草稿已保存，请打开已有稿件核对内容和排版，无需重复生成。';
    receive(event);
+   if(event.created){reader.cancel().catch(()=>{});return}
    if(event.error||event.verified)finished=true;
   }
   if(done)break;

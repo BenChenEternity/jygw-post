@@ -95,10 +95,19 @@ def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=l
         notify('稿件已生成，正在准备秀米原生组件',plan=plan,previews=previews)
         account=credentials()
         client=client_factory(account,headless=True,timeout=90,log=lambda msg:notify(client.redact(msg)))
+        # Older workbenches expect a verified event after reopening the document.
+        on_save=data.get('completion')=='saved'
         try:
-            with client:link=save(plan,photos,notify,client)
+            with client:
+                if on_save:
+                    link=save(plan,photos,notify,client,verify_content=False)
+                    notify('已保存到秀米草稿',saved=link,created=True)
+                    return
+                link=save(plan,photos,notify,client)
         except (BrokenPipeError,ConnectionResetError):raise
         except Exception as exc:
+            if client.stage=='重新打开核验':
+                raise Problem('秀米草稿已保存。重新打开时未能确认内容和样式，请打开已有稿件核对，无需重复生成。') from None
             msg=client.redact(str(exc)) if isinstance(exc,(ValueError,RuntimeError)) else '请检查网络、登录状态或秀米编辑器版本。'
             raise Problem(client.stage+'未完成。'+msg[:450]) from None
         notify('已保存并核验秀米新稿',saved=link,verified=True)
