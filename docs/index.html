@@ -102,10 +102,8 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 #drop b{font-weight:600;margin:6px 0 3px;font-size:15px}
 #drop small,.fileline small{font-size:12px;color:var(--muted)}
 #fileList{max-height:170px;overflow:auto}
-.fileStatus{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px}
-#fileSum:not(:empty){color:#126b52;font-weight:600;margin-top:6px}
-#fileSum:not(:empty)::before{content:"✓";margin-right:5px}
-#fileNext{margin-top:6px}
+.fileDone{color:#14825d;stroke-width:2.7}
+#fileSum:not(:empty){margin-top:6px}
 .fileline{padding:7px 4px;border-bottom:1px solid var(--rule);font-size:13px}
 .fileline span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fileline img{width:32px;height:32px;border-radius:5px;object-fit:cover}
@@ -195,12 +193,9 @@ dialog .close{line-height:1;padding:5px;color:#687373}
  </div>
  <input type="file" id="files" multiple hidden accept=".docx,.pdf,.pptx,.txt,.md,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp">
  <button id="drop"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg><b>拖入材料，或点击选择文件</b><small>Word、PDF、PPTX、文本、照片、海报和二维码</small></button>
- <div id="fileList"></div>
+ <div id="fileList" aria-live="polite"></div>
  <div class="between">
-  <div class="subtle fileStatus" role="status">
-   <span id="fileSum"></span>
-   <span id="fileNext" hidden>点右上角「生成到秀米」后读取材料。</span>
-  </div>
+  <span id="fileSum" class="subtle"></span>
   <button class="subtle" id="clear" hidden>清空本期材料</button>
  </div>
  <textarea maxlength="18000" id="notes" rows="2" aria-label="活动说明" placeholder="也可以直接粘贴活动通知、会议纪要、署名或写稿要求…"></textarea>
@@ -629,9 +624,8 @@ function applySettings(){
  $('send').disabled=busy;
  $('send').innerHTML=busy?'正在生成…':icon('route',16)+'生成到秀米';
  $('clear').hidden=!s.files.length&&!s.notes;
- $('fileList').innerHTML=s.files.map((file,i)=>'<div class="fileline row">'+(picture(file)?'<img alt="" src="'+file.preview+'">':icon('paper',17))+'<span title="'+esc(file.name)+'">'+esc(file.name)+'</span><small>'+fileSize(file.size)+'</small><button aria-label="移除材料 '+esc(file.name)+'" data-remove-file="'+i+'">'+icon('close',15)+'</button></div>').join('');
- $('fileSum').textContent=s.files.length?'已添加 '+s.files.length+' 个文件，共 '+fileSize(s.files.reduce((a,b)=>a+b.size,0)):'';
- $('fileNext').hidden=!s.files.length||busy||s.ok;
+ $('fileList').innerHTML=s.files.map((file,i)=>'<div class="fileline row">'+(picture(file)?'<img alt="" src="'+file.preview+'">':icon('paper',17))+'<span title="'+esc(file.name)+'">'+esc(file.name)+'</span><small>'+fileSize(file.size)+'</small><svg class="fileDone" role="img" aria-label="已添加" width="17" height="17" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></svg><button aria-label="移除材料 '+esc(file.name)+'" data-remove-file="'+i+'">'+icon('close',15)+'</button></div>').join('');
+ $('fileSum').textContent=s.files.length>1?s.files.length+' 个文件，共 '+fileSize(s.files.reduce((a,b)=>a+b.size,0)):'';
  statusView();
 }
 function statusView(){

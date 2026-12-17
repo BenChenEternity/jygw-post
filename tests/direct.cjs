@@ -38,22 +38,23 @@ function testSelection(){
  };
  pick(40960);
  assert.match(fields.fileList.innerHTML,/<small>40 KB<\/small>/);
- assert.equal(fields.fileSum.textContent,'已添加 1 个文件，共 40 KB');
- assert.equal(fields.fileNext.hidden,false);
+ assert.equal(fields.fileSum.textContent,'');
+ assert.match(fields.fileList.innerHTML,/class="fileDone"/);
  pick(40960);
  assert.match(fields.message.textContent,/已在材料列表/);
  pick(0,'空白.docx');
  assert.match(fields.message.textContent,/空文件/);
  pick(40960,'附件.pdf');
- assert.equal(fields.fileSum.textContent,'已添加 2 个文件，共 80 KB');
+ assert.equal(fields.fileSum.textContent,'2 个文件，共 80 KB');
+ assert.equal(fields.fileList.innerHTML.match(/class="fileDone"/g).length,2);
  fields.clear.onclick();
- assert.equal(fields.fileNext.hidden,true);
+ assert.equal(fields.fileList.innerHTML,'');
  assert.equal(fields.fileSum.textContent,'');
  pick(1,'小文件.txt');
- assert.match(fields.fileSum.textContent,/共 1 B$/);
+ assert.match(fields.fileList.innerHTML,/<small>1 B<\/small>/);
  fields.clear.onclick();
  pick(1572864);
- assert.match(fields.fileSum.textContent,/共 1.5 MB$/);
+ assert.match(fields.fileList.innerHTML,/<small>1.5 MB<\/small>/);
 }
 async function test(){
  testSelection();

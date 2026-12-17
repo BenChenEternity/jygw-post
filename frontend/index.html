@@ -39,12 +39,9 @@
  </div>
  <input type="file" id="files" multiple hidden accept=".docx,.pdf,.pptx,.txt,.md,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp">
  <button id="drop"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg><b>拖入材料，或点击选择文件</b><small>Word、PDF、PPTX、文本、照片、海报和二维码</small></button>
- <div id="fileList"></div>
+ <div id="fileList" aria-live="polite"></div>
  <div class="between">
-  <div class="subtle fileStatus" role="status">
-   <span id="fileSum"></span>
-   <span id="fileNext" hidden>点右上角「生成到秀米」后读取材料。</span>
-  </div>
+  <span id="fileSum" class="subtle"></span>
   <button class="subtle" id="clear" hidden>清空本期材料</button>
  </div>
  <textarea maxlength="18000" id="notes" rows="2" aria-label="活动说明" placeholder="也可以直接粘贴活动通知、会议纪要、署名或写稿要求…"></textarea>
