@@ -25,6 +25,31 @@ def sample(image=''):
     return dict(title='示例', summary='测试', sections={'b0': [item]}, notices=[])
 
 
+@pytest.mark.parametrize('surrounding_text', [False, True])
+def test_word_material_accepts_tables_in_place(tmp_path, surrounding_text):
+    doc = Document()
+    if surrounding_text:
+        doc.add_paragraph('开场介绍')
+    table = doc.add_table(rows=3, cols=2)
+    table.cell(0, 0).merge(table.cell(0, 1)).text = '活动安排'
+    table.cell(1, 0).text = '时间'
+    table.cell(1, 1).paragraphs[0].add_run('14:00').bold = True
+    table.cell(2, 0).text = '活动配图'
+    image = BytesIO()
+    Image.new('RGB', (12, 12), 'green').save(image, format='PNG')
+    table.cell(2, 1).paragraphs[0].add_run().add_picture(BytesIO(image.getvalue()))
+    if surrounding_text:
+        doc.add_paragraph('报名说明')
+    buf = BytesIO()
+    doc.save(buf)
+    file = dict(name='方案.docx', data=base64.b64encode(buf.getvalue()).decode())
+    text, photos = author.collect(dict(template='lf1', files=[file]), tmp_path)
+    assert text.count('活动安排') == 1 and '时间 | **14:00**' in text
+    assert '活动配图 | 【内嵌图片 P1】' in text and set(photos) == {'P1'}
+    if surrounding_text:
+        assert text.index('开场介绍') < text.index('活动安排') < text.index('报名说明')
+
+
 @pytest.fixture
 def desktop(tmp_path, monkeypatch):
     app = tmp_path / 'WorkBuddy.exe'

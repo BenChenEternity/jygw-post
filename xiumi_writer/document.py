@@ -110,6 +110,67 @@ def _visible_children(element):
         yield child
 
 
+def material_runs(document, image_label):
+    """Read writing sources in place without applying finished-article layout rules."""
+    runs = []
+
+    def add(text, bold=False):
+        if not text:
+            return
+        if runs and runs[-1]['bold'] == bold:
+            runs[-1]['text'] += text
+        else:
+            runs.append({'text': text, 'bold': bold})
+
+    def walk(node, paragraph=None, bold=False):
+        tag = node.tag
+        local = tag.rsplit('}', 1)[-1]
+        if tag in {qn('w:pPr'), qn('w:rPr'), qn('w:instrText'), qn('w:delText')}:
+            return
+        if tag == qn('w:p'):
+            paragraph = Paragraph(node, document._body)
+            bold = False
+        elif tag == qn('w:r') and paragraph is not None:
+            bold = _bold(node, paragraph)
+        elif local == 't':
+            add(node.text, bold)
+            return
+        elif local in {'br', 'cr', 'tab', 'noBreakHyphen', 'softHyphen'}:
+            add({'br': '\n', 'cr': '\n', 'tab': '\t', 'noBreakHyphen': '\u2011',
+                 'softHyphen': '\u00ad'}[local], bold)
+            return
+        elif local in {'blip', 'imagedata'}:
+            rid = node.get(qn('r:embed')) or node.get(qn('r:id'))
+            rel = document.part.rels.get(rid)
+            if rel and not rel.is_external and rel.reltype.endswith('/image'):
+                add(image_label(rel.target_part.blob))
+            return
+        elif tag == qn('w:tbl'):
+            add('\n【表格】\n')
+        elif tag == qn('w:tr'):
+            # Visit actual cells once. Word repeats merged cells in row.cells.
+            add('| ')
+
+        for child in _visible_children(node):
+            walk(child, paragraph, bold)
+
+        if tag == qn('w:hyperlink'):
+            rel = document.part.rels.get(node.get(qn('r:id')))
+            if rel and rel.is_external and rel.target_ref.startswith(('https://', 'http://')):
+                add(' ' + rel.target_ref + ' ')
+        elif tag == qn('w:tc'):
+            if runs:
+                runs[-1]['text'] = runs[-1]['text'].rstrip('\n')
+            add(' | ')
+        elif tag in {qn('w:p'), qn('w:tr')}:
+            add('\n')
+        elif tag == qn('w:tbl'):
+            add('【表格结束】\n')
+
+    walk(document.element.body)
+    return runs
+
+
 def _paragraph_elements(element):
     for child in _visible_children(element):
         if child.tag.rsplit('}', 1)[-1] in {'oMath', 'oMathPara'}:
