@@ -107,16 +107,13 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 .fileline span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fileline img{width:32px;height:32px;border-radius:5px;object-fit:cover}
 #notes{display:block;margin:10px 0 0;font-size:13px;min-height:62px}
-.localHelp{margin-top:13px;color:var(--deep)}
 .instructions{padding-left:20px;line-height:1.8}
 .instructions li+li{margin-top:8px}
 .materialsHead{margin:19px 0 10px;flex-wrap:wrap;gap:8px}
-#skillTools:not([hidden]){display:flex;align-items:center;justify-content:flex-end;gap:6px 14px;flex-wrap:wrap;margin:0 0 12px}
-#skillTools .action,.installBox .action{font-size:13px;gap:5px;font-weight:600}
-.installBox{font-size:13px;line-height:1.75;border-radius:10px;background:#f5f8f7;margin-top:16px;padding:14px 16px}
-.installBox .between{flex-wrap:wrap;gap:4px 12px}
-.installBox p{margin-top:5px;color:#536360}
-.installBox p+.between{margin-top:12px;padding-top:12px;border-top:1px solid #dce6e1}
+.accountBox .action{font-size:13px;gap:5px;font-weight:600}
+.accountBox{font-size:13px;line-height:1.75;border-radius:10px;background:#f5f8f7;margin-top:16px;padding:14px 16px}
+.accountBox .between{flex-wrap:wrap;gap:4px 12px}
+.accountBox p{margin-top:5px;color:#536360}
 .writerChoice{gap:9px}
 .writerChoice .segments{display:flex;gap:2px}
 .writerChoice label{cursor:pointer;position:relative}
@@ -155,7 +152,6 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 .job.ok{color:#126b52;background:#eff8f3}
 .job.ok [role=status]{font-weight:600}
 .desktopJob{margin-top:10px;color:var(--fg);font-size:13px;line-height:1.75}
-.desktopJob input{display:block;width:100%;margin:10px 0;padding:9px 12px;font-size:15px;font-weight:600;color:var(--accent);letter-spacing:.6px}
 .desktopJob .between{flex-wrap:wrap;gap:10px}
 .desktopJob .subtle{margin-top:8px}
 .job.fail,.job details{color:#8c4914;background:#fff5e9}
@@ -166,3 +162,11 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 @media(max-width:670px){#connection{max-width:78px;font-size:10px}#send{padding:8px 9px;font-size:12px}.logo{font-size:14px}.bar{padding:0 7px}.bar .row{gap:4px}.mark{height:26px;width:26px}#message{width:85%;text-align:center}}
 @media(max-width:500px){dialog{padding:18px}.bar{height:auto;min-height:60px;flex-wrap:wrap;gap:4px;padding:10px}.bar>.row:last-child{margin-left:auto}#connection{font-size:12px;margin-right:4px}}
 @media(max-width:880px){.bar{position:sticky;top:0;z-index:4}aside{top:60px}.previewtop{top:111px}.panel,.desk{scroll-margin-top:110px}}
+
+#publish{font-size:14px;padding:10px 17px;border-color:var(--accent);color:var(--accent);font-weight:600}
+#publish:not(:disabled):hover{background:var(--wash)}
+#publish:disabled{color:#788483;border-color:#dce1e2;background:#f6f8f8;cursor:default}
+#send,#publish{white-space:nowrap}
+.desktopJob .between{margin-top:8px}
+#status .spin{display:inline-block}
+@media(max-width:670px){#publish{padding:8px 9px;font-size:12px}.bar #connection{display:none}}

@@ -68,26 +68,22 @@ function render(reset=true){
 }
 document.addEventListener('click',e=>{
  const btn=e.target.closest('button');if(!btn)return;
- if(busy)return; if(btn.dataset.go){current=btn.dataset.go;render();if(mobile())$('nav').querySelector('.active').scrollIntoView({block:'nearest',inline:'nearest'})}
+ if(busy)return; if(btn.dataset.go){current=btn.dataset.go;render();refreshDraft();if(mobile())$('nav').querySelector('.active').scrollIntoView({block:'nearest',inline:'nearest'})}
  if(btn.dataset.jump)jump(btn.dataset.jump);
 });
 function modal(title,content){
  const d=$('dialog');d.innerHTML='<div class="between"><h2>'+esc(title)+'</h2><button class="close" id="close" aria-label="关闭">'+icon('close',22)+'</button></div>'+content;
  $('close').onclick=()=>d.close();if(!d.open)d.showModal();
 }
-const token='__SERVICE_TOKEN__', live=location.origin===loopback&&token.length>30;
 const states={};let busy=false,syncing=false,revision=bundledRevision;
-let agentId='codex';
+let agentId='codex',writerPicked=false,operation='';
 const writerKey='jygw.writer.v1';
-$('skillFile').href=skillDownload;
-$('skillHelp').onclick=()=>$('connection').click();
 function chooseAgent(value,remember){
  if(busy||!Object.hasOwn(agents,value))return;
  agentId=value;
- $('skillTools').hidden=value!=='workbuddy';
  for(const radio of document.querySelectorAll('input[name="agent"]'))radio.checked=radio.value===value;
- $('writerName').textContent=value==='workbuddy'?'在 WorkBuddy 桌面版发送本次口令，稿件返回后自动排版。':'Codex 撰稿选图，按模板自动排版。';
- if(remember){try{localStorage.setItem(writerKey,value)}catch{}}
+ $('writerName').textContent=value==='workbuddy'?'在 WorkBuddy 同一会话继续改稿，预览自动更新。':'Codex 撰稿选图，按模板自动排版。';
+ if(remember){writerPicked=true;try{localStorage.setItem(writerKey,value)}catch{}}
 }
 try{chooseAgent(localStorage.getItem(writerKey),false)}catch{}
 for(const radio of document.querySelectorAll('input[name="agent"]')){
@@ -99,8 +95,8 @@ const activeRows=()=>buildRows(tpl()).filter(r=>r[0]!=='固定'&&!state().disabl
 // The byline is always present. Only unconfigured names need to be extracted.
 const ids=()=>[...activeRows().map(r=>r[3].replace('block','b')),'credit'];
 function localStatus(){
- $('local').innerHTML=icon('shield',16)+(live?'本机工作台':'本机自动排版');
- $('localHint').textContent='首次生成时登录秀米，仅存草稿';
+ $('local').innerHTML=icon('shield',16)+'桌面工作台';
+ $('localHint').textContent='生成可改稿，发布只存秀米草稿';
 }
 function localText(){return state().imported||schedule[current]?.active||''}
 function currentText(){return localText()||tpl().text}
@@ -124,12 +120,7 @@ async function syncText(force=false){
  syncing=true;$('refreshText').disabled=true;
  if(force)syncLabel('正在同步 GitHub…');
  try{
-  let config;
-  if(live){
-   const response=await fetch(force?'/fixed?refresh=1':'/fixed',{headers:{'X-Local-Token':token},cache:'no-store'});
-   if(!response.ok)throw Error();
-   config=await response.json();
-  }else config=await getShared();
+  const config=await getShared();
   if(busy)return;
   if($('dialog').open){syncLabel('编辑结束后同步');return}
   const changed=applyConfig(config);
@@ -150,7 +141,24 @@ function prefaceEditor(text){
  return text===tpl().text?tpl().fixedRuns.preface.map(r=>r.style?'**'+r.text+'**':r.text).join(''):text;
 }
 
-function markChange(){const s=state();s.draft=null;s.pics={};s.error=false;s.status='';s.ok=false}
+function trackLocal(){
+ host.postMessage(Object.values(states).some(s=>s.key)?'draft':'empty');
+}
+function clearPreview(s,discard=true){
+ if(discard&&s.key)callHost('discard',{template:current,key:s.key}).catch(()=>{});
+ Object.assign(s,{key:null,version:0,desktop:null,draft:null,pics:{},error:false,status:'',ok:false,link:'',blocked:false});
+ trackLocal();
+}
+function markChange(){clearPreview(state());buttons()}
+function buttons(){
+ const s=state(),waiting=s.desktop&&!s.version;
+ $('send').disabled=busy||!!waiting;
+ $('send').innerHTML=operation==='generate'?'正在生成…':waiting?(s.desktop.accepted?'等待回稿…':'确认中…'):icon('edit',16)+(s.draft?'重新生成':'生成');
+ const publish=$('publish');
+ publish.disabled=busy||!s.key||!s.version||s.blocked||!!s.link;
+ publish.innerHTML=operation==='publish'?'正在发布…':s.link?'已存入秀米':icon('route',16)+'发布到秀米';
+ publish.title=s.link?'已保存，请点击稿件链接查看':s.version?'仅新建秀米草稿，不群发':'请先生成并查看稿件';
+}
 function fileSize(bytes){
  if(bytes<1024)return bytes+' B';
  if(bytes<1048576)return Number((bytes/1024).toFixed(1))+' KB';
@@ -159,8 +167,7 @@ function fileSize(bytes){
 function applySettings(){
  const s=state();
  $('notes').value=s.notes;
- $('send').disabled=busy;
- $('send').innerHTML=busy?'正在生成…':icon('route',16)+'生成到秀米';
+ buttons();
  $('clear').hidden=!s.files.length&&!s.notes;
  $('fileList').innerHTML=s.files.map((file,i)=>'<div class="fileline row">'+(picture(file)?'<img alt="" src="'+file.preview+'">':icon('paper',17))+'<span title="'+esc(file.name)+'">'+esc(file.name)+'</span><small>'+fileSize(file.size)+'</small><svg class="fileDone" role="img" aria-label="已添加" width="17" height="17" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></svg><button aria-label="移除材料 '+esc(file.name)+'" data-remove-file="'+i+'">'+icon('close',15)+'</button></div>').join('');
  $('fileSum').textContent=s.files.length>1?s.files.length+' 个文件，共 '+fileSize(s.files.reduce((a,b)=>a+b.size,0)):'';
@@ -168,36 +175,25 @@ function applySettings(){
 }
 function statusView(){
  const s=state(),box=$('status');
+ buttons();
  box.className='job '+(s.error?'fail':s.ok?'ok':'');
  box.hidden=!s.status&&!s.link;
  box.innerHTML='<div role="status">'+(s.ok?'✓ ':busy?'<i class="spin"></i>':'')+esc(s.status)+'</div>'+
  (s.link?'<a class="action" target="_blank" rel="noreferrer" href="'+esc(s.link)+'">'+(s.ok?'打开秀米新稿':s.error?'查看已保存的稿件':'查看最近一次保存的稿件')+icon('link',15)+'</a>':'')+
  (s.draft?.notices?.length?'<details><summary>有 '+s.draft.notices.length+' 项材料需要核对</summary>'+s.draft.notices.map(m=>'<div>'+esc(m)+'</div>').join('')+'</details>':'');
- if(busy&&s.desktop)showDesktop(box,s.desktop);
+ if(s.desktop&&!busy)showDesktop(box,s);
 }
-function showDesktop(box,desktop){
- const {key}=desktop,phrase=desktopPhrase(desktop);
- box.insertAdjacentHTML('beforeend',`<div class="desktopJob">
-  <p>点击下方按钮，在 WorkBuddy 新建任务，按 Ctrl+V 粘贴口令并回车发送。保持网页打开，稿件返回后会自动排版并保存到秀米草稿。</p>
-  <input aria-label="本次写稿口令" id="desktopPhrase" readonly value="${esc(phrase)}">
-  <div class="between"><button class="btn solid" id="desktopOpen">复制口令并打开 WorkBuddy</button>
-   <button class="action" id="desktopCancel">取消等待</button></div>
-  <p id="desktopHint" role="status" class="subtle">口令 15 分钟内有效，无需附加材料。取消等待只会停止工作台建稿。</p>
- </div>`);
- const field=$('desktopPhrase'),hint=$('desktopHint'),open=$('desktopOpen'),cancel=$('desktopCancel');
- field.onclick=()=>field.select();
- open.onclick=async()=>{
-  open.disabled=true;
-  try{await navigator.clipboard.writeText(phrase)}
-  catch{field.focus();field.select();hint.textContent='浏览器未允许复制。请手动复制选中的口令，在 WorkBuddy 中发送。';open.disabled=false;return}
-  hint.textContent='口令已复制。请在 WorkBuddy 中粘贴并发送。';
-  try{await desktopAction('open',key)}catch{hint.textContent='口令已复制，请手动打开 WorkBuddy 桌面版并发送。'}
-  finally{open.disabled=false}
- };
- cancel.onclick=async()=>{
-  cancel.disabled=true;
-  try{await desktopAction('cancel',key);hint.textContent='正在停止等待。'}
-  catch{cancel.disabled=false;hint.textContent='未能确认取消，请查看任务状态，避免重复提交。'}
+function showDesktop(box,s){
+ const {code,accepted}=s.desktop;
+ const ready=!!s.version;
+ const info=ready?'在 WorkBuddy 原会话继续提出修改。右侧出现新版后再发布。':
+   accepted?'已自动提交写稿任务，回稿后会在右侧排版。':'正在检查本次回稿。为避免重复，工作台不会再次发送。';
+ box.insertAdjacentHTML('beforeend','<div class="desktopJob"><p>'+esc(info)+'</p>'+
+  '<div class="between"><span class="subtle">WorkBuddy · '+esc(code)+'</span>'+
+  '<button class="action" data-stop>'+(ready?'放弃本稿':'取消等待')+'</button></div></div>');
+ box.querySelector('[data-stop]').onclick=()=>{
+  if(ready&&!window.confirm('放弃这份预览并停止接收本次修改？本期材料将保留。'))return;
+  clearPreview(s);controls();
  };
 }
 function addFiles(files){
@@ -215,7 +211,7 @@ function addFiles(files){
 }
 function updatePaper(){
  const t=tpl(),c=col(),s=state();
- $('previewLabel').innerHTML=icon('phone')+(s.draft?'稿件预览':'版式预览')+'<small class="subtle">· '+c.name+' '+t.type+'</small>';
+ $('previewLabel').innerHTML=icon('phone')+(s.draft?'稿件预览 · 第 '+s.version+' 版':'版式预览')+'<small class="subtle">· '+c.name+' '+t.type+'</small>';
  const paper=$('paper'), template=document.createElement('template');
  const draft=s.draft;
  template.innerHTML=draft?.layout||paperTemplates[current];
@@ -271,7 +267,7 @@ function updatePaper(){
  paper.replaceChildren(tree);
  if(draft){
   const h=document.createElement('h2');
-  h.textContent=draft.layout?draft.title:'本机排版助手版本较旧，当前显示模板示意。';
+  h.textContent=draft.title;
   paper.prepend(h);
  }
 }
@@ -291,7 +287,7 @@ function controls(){
  applySettings();updatePaper();
 }
 function manageText(){
- modal(col().name+' · '+tpl().type+' / '+label(),'<p class="muted" style="margin:10px 0">按 Ctrl+B 加粗或取消。本机修改仅保存在此浏览器，会优先于共享文案。载入共享文案并保存即可恢复自动跟随。</p><div class="between" style="margin:8px 0"><button class="btn" id="bold" style="color:'+inkColors[current]+';font-weight:700">B　重点加粗</button><span class="subtle">仅影响当前版式的本机新稿</span></div><textarea aria-label="编辑固定文案" maxlength="6000" id="wording" rows="7">'+esc(prefaceEditor(currentText()))+'</textarea><div id="boldPreview" class="prose" style="font-size:13px;max-height:150px;overflow:auto"></div><div class="row dialogActions"><button class="btn" id="orig">载入共享文案</button><button class="btn solid" id="replace">保存到本机</button></div>');
+ modal(col().name+' · '+tpl().type+' / '+label(),'<p class="muted" style="margin:10px 0">按 Ctrl+B 加粗或取消。修改仅保存在当前电脑，会优先于共享文案。载入共享文案并保存即可恢复自动跟随。</p><div class="between" style="margin:8px 0"><button class="btn" id="bold" style="color:'+inkColors[current]+';font-weight:700">B　重点加粗</button><span class="subtle">仅影响当前版式的本机新稿</span></div><textarea aria-label="编辑固定文案" maxlength="6000" id="wording" rows="7">'+esc(prefaceEditor(currentText()))+'</textarea><div id="boldPreview" class="prose" style="font-size:13px;max-height:150px;overflow:auto"></div><div class="row dialogActions"><button class="btn" id="orig">载入共享文案</button><button class="btn solid" id="replace">保存到本机</button></div>');
  const w=$('wording'),refresh=()=>{$('boldPreview').innerHTML=showMarked(w.value)};
  w.oninput=refresh;refresh();
  function toggleBold(){
@@ -318,56 +314,107 @@ function manageText(){
  delete state().imported;
  schedule[current]={active:w.value===prefaceEditor(tpl().text)?'':w.value,previous:old};
  persist();$('dialog').close();markChange();controls();
- toast(persistent?(localText()?'已保存本机文案':'已恢复跟随共享文案'):'浏览器未允许本地保存，仅本次有效')};
+ toast(persistent?(localText()?'已保存本机文案':'已恢复跟随共享文案'):'未能保存本机设置，仅本次有效')};
  if(schedule[current]?.previous){
   const back=document.createElement('button');back.className='btn';back.textContent='载入上一版';back.onclick=()=>{w.value=prefaceEditor(schedule[current].previous);refresh()};$('orig').before(back);
  }
 }
 function readFile(f){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve({name:f.name,data:r.result.split(',')[1]});r.onerror=()=>reject(Error('读取文件失败'));r.readAsDataURL(f)})}
+function lockTask(action){
+ busy=!!action;operation=action;
+ for(const id of ['editable','nav','heading','connection'])$(id).inert=busy;
+ if(busy){
+  $('panel').scrollTop=0;
+  if(mobile())$('panel').scrollIntoView({block:'start'});
+ }
+}
+function receivePreview(s,result){
+ s.draft={...result.plan,layout:result.layout};
+ s.pics=result.previews;s.version=result.version;
+ s.error=false;s.ok=true;s.blocked=false;
+ s.status='第 '+s.version+' 版已生成，请核对右侧预览。尚未上传秀米。';
+}
+async function refreshDraft(){
+ const template=current,s=state(),key=s.key;
+ if(busy||!key||!s.desktop||s.polling||document.hidden)return;
+ s.polling=true;
+ try{
+  const result=await callHost('refresh',{template,key,version:s.version});
+  if(key!==s.key||busy)return;
+  if(result.plan){
+   receivePreview(s,result);
+   if(current===template){controls();$('desk').scrollTop=0}
+  }else if(s.blocked){
+   s.blocked=false;s.error=false;s.ok=!!s.version;
+   s.status=s.version?'已恢复第 '+s.version+' 版预览。':'正在检查 WorkBuddy 回稿…';
+   if(current===template)statusView();
+  }
+ }catch(err){
+  if(key!==s.key||busy||s.blocked&&err.message===s.status)return;
+  s.blocked=true;s.ok=false;s.error=true;s.status=err.message;
+  if(current===template)statusView();
+ }finally{s.polling=false}
+}
 async function generate(){
  if(busy)return;
- if(window.self!==window.top)return toast('请在独立窗口中打开工作台后生成。');
  const s=state();
  if(!s.files.length&&!s.notes.trim()){$('notes').focus();return toast('请先选择文件或填写活动材料')}
  if(!ids().some(id=>id!=='credit'))return toast('请启用至少一个正文模块');
- if(s.link&&!s.confirmNew){modal('已保存过这篇稿件','<p style="margin:14px 0">再次生成将创建另一篇秀米新稿。</p><div class="row dialogActions"><a href="'+esc(s.link)+'" class="btn" rel="noreferrer" target="_blank">打开原稿</a><button class="btn solid" id="again">再建一篇</button></div>');$('again').onclick=()=>{$('dialog').close();s.confirmNew=true;generate()};return}
- s.confirmNew=false;
- if(!live&&location.origin!==publishedOrigin){localOptions(true);return}
+ if(s.key&&!window.confirm('重新生成会替换当前预览，并停止接收旧会话的修改。继续吗？'))return;
  const agent=agentId;
- busy=true;s.status='正在连接本机 '+agents[agent]+'…';s.error=false;s.ok=false;
- for(const id of ['editable','nav','heading','connection'])$(id).inert=true;
- applySettings();$('panel').scrollTop=0;
- if(mobile())$('panel').scrollIntoView({block:'start'});
+ lockTask('generate');
  const report=message=>{s.status=message;statusView()};
- let submitted=false;
+ s.error=false;s.ok=false;report('正在准备 '+agents[agent]+'…');
  try{
-  const key=await connect(report,agent);
-  if(!key){s.status='未连接本机，材料已保留在本页。';s.error=true;localOptions(false);return}
+  await checkWriter(agent);
   report('正在读取本期材料和写稿规则…');
   const [files,shared]=await Promise.all([Promise.all(s.files.map(readFile)),getShared()]);
   applyConfig(shared);
-  const body={agent,template:current,enabled:ids(),notes:s.notes,files,rules:writingRules,completion:'saved'};
-  if(agent==='workbuddy')body.workbuddyMode=desktopMode;
+  const body={agent,template:current,enabled:ids(),notes:s.notes,files,rules:writingRules};
   if(localText()&&tpl().text)body.preface=localText();
-  s.link='';s.draft=null;s.pics={};submitted=true;
-  report('正在准备秀米图文…');
-  await writeDraft(key,body,e=>{
-   s.desktop=e.desktop||null;
+  const result=await callHost('generate',body,e=>{
    if(e.config)applyConfig(e.config);
-   if(e.plan){s.draft=e.plan;s.draft.layout=e.layout;s.pics=e.previews;updatePaper();$('desk').scrollTop=0}
-   if(e.saved)s.link=e.saved;
-   s.status=e.message;s.error=!!e.error;s.ok=!!(e.created||e.verified);statusView();
+   report(e.message);
   });
+  clearPreview(s,false);
+  s.key=result.key;trackLocal();
+  if(result.desktop){
+   s.desktop=result.desktop;
+   s.error=!s.desktop.accepted;
+   s.status=s.desktop.accepted?'WorkBuddy 已接收，等待回稿…':'未能确认 WorkBuddy 已接收任务。';
+  }else{
+   receivePreview(s,result);$('desk').scrollTop=0;
+  }
  }catch(err){
-  s.status=err.name==='TypeError'?(submitted?'本机连接中断，请先到「我的秀米」核对是否已有新稿。':'无法读取本期材料，请检查文件。'):err.message;
-  s.error=true;
+  s.status=err.message;s.error=true;
  }finally{
-  busy=false;s.desktop=null;
-  for(const id of ['editable','nav','heading','connection'])$(id).inert=false;
-  controls();
+  lockTask('');controls();refreshDraft();
  }
 }
-
+async function publish(){
+ const s=state();
+ if(busy||s.blocked||!s.key||!s.version||s.link)return;
+ const body={template:current,key:s.key,version:s.version};
+ lockTask('publish');
+ s.error=false;s.ok=false;
+ const report=message=>{s.status=message;statusView()};
+ report('正在确认预览版本…');
+ try{
+  const result=await callHost('publish',body,e=>report(e.message));
+  if(result.plan){
+   receivePreview(s,result);$('desk').scrollTop=0;
+   s.status='收到第 '+s.version+' 版修改，尚未发布。请看新版预览，确认后再次点击发布。';
+   s.ok=false;return;
+  }
+  if(!draftLink.test(result.saved))throw Error('未收到有效链接，请先到「我的秀米」核对。');
+  s.link=result.saved;s.desktop=null;s.key=null;trackLocal();
+  s.status='第 '+s.version+' 版已保存为秀米草稿，未群发。';s.ok=true;
+ }catch(err){
+  s.error=true;s.status=err.message;
+ }finally{
+  lockTask('');controls();refreshDraft();
+ }
+}
 const input=$('files'),drop=$('drop');
 input.onchange=()=>{addFiles([...input.files]);input.value=''};
 drop.onclick=()=>input.click();
@@ -380,92 +427,12 @@ document.addEventListener('click',e=>{
  if(d.toggle){s.disabled.has(d.toggle)?s.disabled.delete(d.toggle):s.disabled.add(d.toggle);markChange();controls();$('modules').querySelector('[data-toggle="'+d.toggle+'"]').focus({preventScroll:true})}
  if(d.removeFile!==undefined){const i=+d.removeFile,f=s.files.splice(i,1)[0];if(f.preview)URL.revokeObjectURL(f.preview);markChange();controls()}
 });
-function setupLinks(){
- return `<section class="installBox">
- <div class="between"><b>新电脑 · Windows 排版助手</b>
- <a class="action" href="https://bencheneternity.github.io/jygw-post/jygw-windows.zip" download="jygw-windows.zip">${icon('save',15)}下载排版助手</a></div>
- <p>首次使用或升级请下载新版。新电脑需 Python 3.11+ 和 Edge 或 Chrome。解压到固定目录，双击「首次配置.cmd」，按提示启用网页唤起。可同时安装写稿技能，无需填写秀米账号密码。</p>
- <div class="between"><b>仅安装 WorkBuddy 技能</b>
- <a class="action" href="${skillDownload}" download="jygw-draft.zip">${icon('save',15)}下载写稿技能</a></div>
- <p>在 WorkBuddy 桌面版依次打开「专家·技能·连接器 → 技能 → 添加技能 → 上传技能」，选择 jygw-draft.zip，无需解压。已安装的用户无需重复导入。</p>
- <p class="subtle">技能负责撰稿和选图。读取网页材料、排版和保存秀米草稿需要本机排版助手。</p>
- </section>`;
-}
-function localOptions(fileMode){
- if(fileMode){try{wake()}catch{}}
- modal(fileMode?'在本机工作台继续':'尚未连接本机排版程序',
-  '<p class="localHelp">'+(fileMode?'双击打开的 HTML 需要在本机窗口确认生成。请允许浏览器打开排版程序，启动后点击下方按钮带入所选材料。':'本期材料仍在页面上。请允许浏览器打开「力工推文工作台」并访问本机。如果浏览器阻止了连接，也可以在本机窗口继续。')+'</p>'+
-  setupLinks()+
-  '<div class="row dialogActions"><a class="btn" href="'+wakeLink+'">启动排版程序</a><button class="btn '+(fileMode?'solid':'')+'" id="carry">带入本机窗口</button>'+
-  (fileMode?'':'<button class="btn solid" id="retry">重新连接并生成</button>')+'</div>');
- $('carry').onclick=openLocalWithInputs;
- if(!fileMode)$('retry').onclick=()=>{$('dialog').close();generate()};
-}
 $('send').onclick=generate;
-$('connection').onclick=()=>{
- modal('生成秀米草稿',`
- <ol class="instructions">
- <li>选择栏目、版式和写稿工具，拖入材料或粘贴文字，核对前言并关闭不需要的模块。</li>
- <li>点击「生成到秀米」。若浏览器询问，请允许打开本机排版程序和访问本机。生成期间保持此页面打开。</li>
- <li>首次生成或登录过期时，在弹出的秀米官方窗口扫码或按提示登录。成功后自动继续，关闭登录窗口可取消。</li>
- <li>本次使用 ${agents[agentId]} 撰稿选图，程序按模板新建图文。秀米返回新稿编号后，点击「打开秀米新稿」核对内容和排版。</li>
- </ol>
- <p class="muted">仅创建草稿，不发布、不覆盖旧稿。活动文字、文件名和图片缩略图会由所选工具的模型服务处理，选用的图片会上传到秀米。不会自动切换工具。材料与账号不会上传到 GitHub。</p>
- ${setupLinks()}
- <p class="localHelp">请先登录所选写稿工具。${agentId==='workbuddy'?'生成时复制口令，在 WorkBuddy 桌面版新建对话并发送。请在 15 分钟内完成。':''}</p>
- <section class="installBox">
- <div class="between"><b>秀米登录</b><div class="row" id="sessionActions">
- <button class="action" id="xiumiLogin">登录或切换账号</button>
- <button class="action" id="xiumiForget">清除本机登录</button></div></div>
- <p>首次生成时自动打开登录页。排版助手独立于常用浏览器，在当前 Windows 用户下加密保存登录状态。共用电脑用完请清除。</p>
- <p id="sessionNotice" role="status" hidden></p>
- </section>
- <p class="localHelp" role="status" id="diagnosis"></p>
- <div class="row dialogActions"><a class="action" target="_blank" rel="noreferrer" href="https://github.com/BenChenEternity/jygw-post#readme">查看配置说明 ↗</a><button class="btn" id="check">检测本机连接</button></div>`);
- const check=$('check'),box=$('diagnosis');
- const login=$('xiumiLogin'),forget=$('xiumiForget'),notice=$('sessionNotice');
- const sessionTask=async action=>{
-  if(busy||window.self!==window.top)return;
-  if(!live&&location.origin!==publishedOrigin){
-   try{wake()}catch{}
-   notice.hidden=false;
-   notice.innerHTML='请允许启动排版助手，然后在 <a class="action" href="'+loopback+'/" target="_blank" rel="noreferrer">本机工作台 ↗</a> 的「使用说明」中管理登录。';
-   return;
-  }
-  if(action==='forget'&&!window.confirm('清除排版助手保存的秀米登录状态？不会删除草稿或退出常用浏览器。'))return;
-  const report=text=>{notice.hidden=false;notice.textContent=text};
-  busy=true;
-  for(const btn of [check,login,forget,$('close')])btn.disabled=true;
-  const stay=e=>e.preventDefault();
-  $('dialog').addEventListener('cancel',stay);
-  report('正在连接本机排版助手…');
-  try{await xiumiAction(action,report)}
-  catch(err){report(err.name==='TypeError'?'未能连接本机排版助手。':err.message)}
-  finally{
-   busy=false;
-   $('dialog').removeEventListener('cancel',stay);
-   for(const btn of [check,login,forget,$('close')])btn.disabled=false;
-  }
- };
- login.onclick=()=>sessionTask('login');
- forget.onclick=()=>sessionTask('forget');
- check.onclick=async()=>{
-  const report=text=>{box.textContent=text};
-  check.disabled=login.disabled=forget.disabled=true;
-  report('正在检测本机连接，不提交材料。');
-  try{
-   if(!live&&location.origin!==publishedOrigin){
-    return report('本地 HTML 需要在生成时通过本机窗口继续。');
-   }else if(!await connect(report,agentId)){
-    return report('尚未连接。请在 Edge 或 Chrome 中允许打开本机程序，或运行「启动工作台.cmd」。');
-   }
-   report('已连接本机排版助手并检测到 '+agents[agentId]+'。首次生成时会自动打开秀米官方登录页。');
-  }catch(err){report(err.message)}
-  finally{check.disabled=login.disabled=forget.disabled=false}
- };
-};
-window.onbeforeunload=e=>{if(busy){e.preventDefault();e.returnValue=''}};
-localStatus();render(false);receiveInputs();
+$('publish').onclick=publish;
+setInterval(refreshDraft,1400);
+window.addEventListener('focus',refreshDraft);
+initHelp();
+localStatus();render(false);detectWriters();
 $('refreshText').onclick=()=>syncText(true);
 syncLabel('正在同步 GitHub…');
 syncText();

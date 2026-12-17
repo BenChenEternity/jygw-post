@@ -2,7 +2,7 @@ import sys,io,base64,tempfile,copy,zipfile
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
-sys.path.insert(0,str(root/'web'))
+sys.path.insert(0,str(root/'studio'))
 from bs4 import BeautifulSoup
 from docx import Document
 import author,native,emphasis

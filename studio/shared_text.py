@@ -1,5 +1,5 @@
 """Public, read-only GitHub text. Use a single validated version per job."""
-import hashlib, json, os, re, threading, time
+import sys, hashlib, json, os, re, threading, time
 from copy import deepcopy
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -98,7 +98,7 @@ def download():
             return r.read(LIMIT+1)
 
 class TextStore:
-    def __init__(self,default=HERE.parent/FILE,cache=CACHE,fetch=download):
+    def __init__(self,default=Path(getattr(sys,'_MEIPASS',HERE.parent))/FILE,cache=CACHE,fetch=download):
         self.lock=threading.Lock()
         self.fetch=fetch
         self.cache=cache

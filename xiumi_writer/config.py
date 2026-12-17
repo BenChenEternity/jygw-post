@@ -1,146 +1,14 @@
 from pathlib import Path
 import ctypes
-import json
 import os
 import re
 import sys
 from urllib.parse import urlsplit
 
 
-_PORTABLE_FIELDS = {'template_url': '推文模板链接', 'job_template_url': '就业资讯模板链接'}
-_CONFIG_APP = 'JYGWPost'
-_CONFIG_VERSION = 1
-DEFAULT_JOB_FILTER_KEYWORDS = ('国防', '军工')
-
-
-def credentials_path() -> Path:
-    """Keep app settings in the current Windows user's application data."""
-    base = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
-    return base / 'JYGWPost' / 'credentials.dat'
-
-
 def session_path() -> Path:
-    return credentials_path().with_name('xiumi-session.dat')
-
-
-def settings_path() -> Path:
-    return credentials_path().with_name('settings.json')
-
-
-def _read_settings() -> dict:
-    path = settings_path()
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding='utf-8-sig'))
-        if not isinstance(data, dict):
-            raise ValueError
-        return data
-    except (ValueError, UnicodeError):
-        raise ValueError('无法读取保存的配置，请导入有效的配置文件或重新填写。') from None
-
-
-def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + '.tmp')
-    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
-    temporary.replace(path)
-
-
-def _portable_values(data: dict) -> dict:
-    result = {}
-    for key, label in _PORTABLE_FIELDS.items():
-        if key not in data:
-            continue
-        value = data[key]
-        if not isinstance(value, str):
-            raise ValueError(f'{label}必须是文本。')
-        value = value.strip()
-        if value:
-            try:
-                parse_template_url(value)
-            except ValueError:
-                raise ValueError(f'{label}不是有效的秀米模板编辑链接。') from None
-        result[key] = value
-    if not result:
-        raise ValueError('文件中没有可导入的模板链接配置。')
-    return result
-
-
-def export_settings(path: str | Path, current_values: dict | None = None) -> Path:
-    """Write a portable, versioned JSON containing explicitly migratable fields."""
-    path = Path(path)
-    if path.resolve() in (settings_path().resolve(), credentials_path().resolve(), session_path().resolve()):
-        raise ValueError('请选择其他导出位置，不能覆盖软件自身的设置文件。')
-    values = current_values if current_values is not None else _read_settings()
-    # Include blank values as well: importing a full export can clear an old URL.
-    values = {key: values.get(key, '') for key in _PORTABLE_FIELDS}
-    payload = {'app': _CONFIG_APP, 'version': _CONFIG_VERSION, 'settings': _portable_values(values)}
-    _write_json(path, payload)
-    return path
-
-
-def import_settings(path: str | Path, current_values: dict | None = None) -> dict:
-    """Validate the entire import before atomically merging it into local settings.
-
-    Accept exported envelopes and the existing plain settings.json format.
-    Credentials and unrelated JSON fields are never imported or exported.
-    """
-    try:
-        payload = json.loads(Path(path).read_text(encoding='utf-8-sig'))
-    except (ValueError, UnicodeError):
-        raise ValueError('配置文件不是有效的 UTF-8 JSON，请选择软件导出的配置文件。') from None
-    if not isinstance(payload, dict):
-        raise ValueError('配置文件内容应是一个 JSON 对象。')
-    if 'settings' in payload:
-        if payload.get('app') != _CONFIG_APP:
-            raise ValueError('这不是秀米推文助手的配置文件。')
-        if type(payload.get('version')) is not int or payload['version'] != _CONFIG_VERSION:
-            raise ValueError('不支持该配置文件版本，请使用当前版本的软件重新导出。')
-        data = payload['settings']
-        if not isinstance(data, dict):
-            raise ValueError('配置文件中的 settings 应是一个 JSON 对象。')
-    else:
-        data = payload
-    updates = _portable_values(data)
-    try:
-        existing = _read_settings()
-    except ValueError:
-        existing = {}  # A valid backup can repair an unreadable settings file.
-    if current_values is not None:
-        for key in _PORTABLE_FIELDS:
-            if key in current_values:
-                value = current_values[key]
-                if not isinstance(value, str):
-                    raise ValueError('当前模板配置应为文本。')
-                existing[key] = value.strip()
-    existing.update(updates)
-    _write_json(settings_path(), existing)
-    return updates
-
-
-def load_template_url(key: str = 'template_url') -> str:
-    path = settings_path()
-    if not path.is_file():
-        return ''
-    try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-        value = data.get(key, '')
-        if not isinstance(value, str):
-            raise ValueError
-        return value
-    except (ValueError, AttributeError, UnicodeError):
-        raise ValueError('无法读取保存的秀米模板路径，请重新填写。') from None
-
-
-def save_template_url(value: str, key: str = 'template_url') -> None:
-    path = settings_path()
-    try:
-        data = _read_settings()
-    except ValueError:
-        data = {}
-    data[key] = value.strip()
-    _write_json(path, data)
+    base = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
+    return base / 'JYGWPost' / 'xiumi-session.dat'
 
 
 def normalize_job_filter_keywords(values: list[str] | tuple[str, ...]) -> list[str]:
@@ -152,19 +20,6 @@ def normalize_job_filter_keywords(values: list[str] | tuple[str, ...]) -> list[s
         if value and value.casefold() not in seen:
             keywords.append(value)
             seen.add(value.casefold())
-    return keywords
-
-
-def load_job_filter_keywords() -> list[str]:
-    data = _read_settings()
-    return normalize_job_filter_keywords(data.get('job_filter_keywords', DEFAULT_JOB_FILTER_KEYWORDS))
-
-
-def save_job_filter_keywords(values: list[str]) -> list[str]:
-    keywords = normalize_job_filter_keywords(values)
-    data = _read_settings()
-    data['job_filter_keywords'] = keywords
-    _write_json(settings_path(), data)
     return keywords
 
 

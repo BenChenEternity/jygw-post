@@ -8,10 +8,10 @@ from unittest.mock import Mock
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT/'web'), str(ROOT)]
+sys.path[:0] = [str(ROOT/'studio'), str(ROOT)]
 from xiumi_writer import browser, session
 from xiumi_writer.browser import XiumiBrowser, AutomationError
-import server
+import drafting
 
 
 def cookie(domain='xiumi.us', **opts):
@@ -137,12 +137,13 @@ def test_popup_cancel_timeout_and_delayed_success(monkeypatch):
         client._interactive_login()
 
 
-def test_cancel_happens_before_writer_or_draft():
+def test_login_cancel_keeps_local_preview():
     class Cancelled(nullcontext):
         def login(self):
             raise AutomationError('用户已取消登录')
-    writer=Mock()
-    with pytest.raises(server.Problem,match='取消'):
-        server.stream_job(dict(template='yl1',enabled=['b0'],notes='演示'),
-                          lambda *a,**kw:None, writer=writer,client_factory=lambda **kw:Cancelled())
-    assert not writer.called
+    draft=drafting.Draft()
+    draft.plan={'title':'本机预览'}
+    draft.version=1
+    with pytest.raises(drafting.Problem,match='取消'):
+        draft.publish(1,lambda *a,**kw:None,client_factory=lambda **kw:Cancelled())
+    assert draft.plan['title']=='本机预览' and draft.saved is None

@@ -208,17 +208,6 @@ def test_ambiguous_and_empty_templates_fail_before_creating_drafts():
         build_jobs_article(template, doc)
 
 
-def test_workflow_template_urls_are_independent(tmp_path, monkeypatch):
-    from xiumi_writer import config
-    monkeypatch.setattr(config, 'settings_path', lambda: tmp_path / 'settings.json')
-    config.save_template_url('https://article/')
-    config.save_template_url(' https://jobs/ ', 'job_template_url')
-    assert config.load_template_url() == 'https://article/'
-    assert config.load_template_url('job_template_url') == 'https://jobs/'
-    config.save_template_url('', 'job_template_url')
-    assert config.load_template_url() == 'https://article/'
-
-
 def test_preview_numbers_restart_per_section_after_filtering():
     doc = {'sections': [{'name': '甲板块', 'items': [
         {'number': 10, 'expires_on': '2026-09-25'},

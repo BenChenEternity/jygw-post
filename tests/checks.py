@@ -2,8 +2,9 @@
 from pathlib import Path
 import sys, io, base64, json, tempfile
 from copy import deepcopy
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'web'))
-import server,native,author
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT/'studio'),str(ROOT)]
+import drafting,native,author
 from xiumi_writer.template import content_signature
 from docx import Document
 from PIL import Image
@@ -66,12 +67,16 @@ def fake(root,task,shape,sheets):
 for mode in (Fake,Broken):
     log=[]
     def emit(text,**more):log.append((text,more))
-    try:server.stream_job(data,emit,writer=fake,client_factory=mode)
+    draft=drafting.Draft()
+    output=draft.generate(data,emit,writer=fake)
+    try:
+        with mode() as client:native.save(output['plan'],draft.photos,emit,client)
     except author.Problem as exc:
         assert mode==Broken and '核验失败' in str(exc)
         assert log[-1][1]['saved'].endswith('/12345/cube/0')
-    else:assert mode==Fake and log[-1][1]['verified']
-    plan=next(x[1]['plan'] for x in log if 'plan' in x[1])
+    else:assert mode==Fake
+    finally:draft.close()
+    plan=output['plan']
     assert [x['ref'] for x in plan['flow'] if x['kind']=='image' and x['ref'].startswith('P')]==['P2','P1']
     assert [x['text'] for x in plan['flow'] if x['kind']=='sub']==['01  林甲','02  陈乙']
     assert '禁用模块' not in str(plan) and '错误署名' not in str(plan)
@@ -106,7 +111,7 @@ with tempfile.TemporaryDirectory() as folder:
     print('PDF OK')
 import shared_text
 from emphasis import presets
-raw=(server.ROOT/shared_text.FILE).read_bytes()
+raw=(ROOT/shared_text.FILE).read_bytes()
 start=shared_text.decode(raw)
 assert set(start['templates'])==set(author.templates)
 settings=json.loads(raw)
@@ -148,11 +153,9 @@ def check_byline(key,enabled,missing,override=None):
         else:assert 'credit' not in fields
         return {'title':'测试文章','summary':'摘要','sections':{'b0':[row('正文')],
             'credit':[{'heading':'文字','text':'本期作者'},{'heading':'编辑','text':'不应出现'}]}}
-    log=[]
-    server.stream_job(data,lambda msg,**event:log.append(event),writer=generate,client_factory=Fake,
-                      config=new)
-    assert log[-1]['verified']
-    plan=next(event['plan'] for event in log if 'plan' in event)
+    draft=drafting.Draft()
+    try:plan=draft.generate(data,lambda *a,**kw:None,writer=generate,config=new)['plan']
+    finally:draft.close()
     assert '不应出现' not in str(plan)
     return plan['flow']
 flow=check_byline('yl1',['b0','credit'],['文字'])

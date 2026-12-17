@@ -6,7 +6,7 @@ import sys
 from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'web'))
+sys.path.insert(0, str(ROOT / 'studio'))
 import shared_text
 from render import render
 
@@ -21,6 +21,9 @@ def test_previews_and_links_use_the_project_config():
     assert len(bundle['templates']) == 10
     assert bundle['revision'] in html
     assert '__SERVICE_TOKEN__' not in html
+    assert soup.select_one('#send').text=='生成'
+    assert soup.select_one('#publish[disabled]').text=='发布到秀米'
+    assert 'clipboard.writeText' not in html and '复制指令' not in html
     assert 'guestRows' not in html
     assert [n['value'] for n in soup.select('input[name="agent"]')] == ['codex', 'workbuddy']
     assert soup.select_one('input[name="agent"][checked]')['value'] == 'codex'
@@ -35,7 +38,8 @@ def test_config_text_cannot_insert_scripts():
     assert len(BeautifulSoup(html, 'html.parser').select('script')) == 1
 
 
-def test_generated_page_uses_only_the_local_service_token():
-    page = render(shared_text.decode((ROOT / shared_text.FILE).read_bytes()), 'local-test-token')
-    assert page.count('local-test-token') == 1
-    assert 'id="refreshText"' in page
+def test_native_ui_needs_no_browser_service_or_skill():
+    html = render(shared_text.decode((ROOT / shared_text.FILE).read_bytes()))
+    assert 'window.chrome.webview' in html and 'id="refreshText"' in html
+    for obsolete in ('安装排版助手','下载写稿技能','jygw-post://','127.0.0.1','__SERVICE_TOKEN__','/connect','skillTools'):
+        assert obsolete not in html

@@ -245,15 +245,18 @@ def article(plan,urls):
     rows.extend(compose(plan, {**urls, **fixed}, native_list))
     return data
 
-def save(plan,photos,notify,client,*,verify_content=True):
+def save(plan,photos,notify,client,*,verify_content=True,before_create=None):
     selected=list(dict.fromkeys(i['ref'] for i in plan['flow'] if i['kind']=='image' and i['ref'] not in fixed))
     doc={'blocks':[deepcopy(photos[k]) for k in selected]}
     notify('正在检查秀米会话和图库容量')
-    client.login()
+    if before_create is None:
+        client.login()
     mapping=client.upload_images(doc)
     links={k:mapping[b['path']] for k,b in zip(selected,doc['blocks'])}
     data=article(plan,links)
     assert not any(k in data for k in ('showId','owner'))
+    if before_create:
+        before_create()
     notify('正在新建秀米图文并保存')
     result,expected=client.save_new_draft(data,int(templates_ref(plan)))
     ident=str(result.get('show_id',''))

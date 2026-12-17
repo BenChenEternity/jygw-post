@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT/'web'),str(ROOT)]
+sys.path[:0] = [str(ROOT/'studio'),str(ROOT)]
 import author
 from layouts import SAMPLES
 import native
