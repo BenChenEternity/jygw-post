@@ -1,0 +1,5 @@
+python-docx>=1.2.0,<2
+Pillow>=11,<13
+beautifulsoup4>=4.13,<5
+playwright>=1.51,<2
+pypdf>=5,<8
