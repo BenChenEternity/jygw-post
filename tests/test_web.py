@@ -22,6 +22,9 @@ def test_previews_and_links_use_the_project_config():
     assert bundle['revision'] in html
     assert '__SERVICE_TOKEN__' not in html
     assert 'guestRows' not in html
+    assert [n['value'] for n in soup.select('input[name="agent"]')] == ['codex', 'workbuddy']
+    assert soup.select_one('input[name="agent"][checked]')['value'] == 'codex'
+    assert html.index('name="agent"') < html.index('id="drop"')
 
 
 def test_config_text_cannot_insert_scripts():

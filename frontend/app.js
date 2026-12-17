@@ -86,6 +86,19 @@ function modal(title,content){
 }
 const token='__SERVICE_TOKEN__', live=location.origin===loopback&&token.length>30;
 const states={};let busy=false,syncing=false,revision=bundledRevision;
+let agentId='codex';
+const writerKey='jygw.writer.v1';
+function chooseAgent(value,remember){
+ if(busy||!Object.hasOwn(agents,value))return;
+ agentId=value;
+ for(const radio of document.querySelectorAll('input[name="agent"]'))radio.checked=radio.value===value;
+ $('writerName').textContent=agents[value];
+ if(remember){try{localStorage.setItem(writerKey,value)}catch{}}
+}
+try{chooseAgent(localStorage.getItem(writerKey),false)}catch{}
+for(const radio of document.querySelectorAll('input[name="agent"]')){
+ radio.onchange=()=>{if(radio.checked)chooseAgent(radio.value,true)};
+}
 const state=()=>states[current]??={files:[],notes:'',disabled:new Set(),draft:null,pics:{},status:'',link:'',ok:false,error:false};
 const picture=f=>/\.(jpe?g|png|gif|webp|bmp)$/i.test(f.name);
 const activeRows=()=>buildRows(tpl()).filter(r=>r[0]!=='固定'&&!state().disabled.has(r[3]));
@@ -251,19 +264,20 @@ async function generate(){
  if(s.link&&!s.confirmNew){modal('已保存过这篇稿件','<p style="margin:14px 0">再次生成将创建另一篇秀米新稿。</p><div class="row dialogActions"><a href="'+esc(s.link)+'" class="btn" rel="noreferrer" target="_blank">打开原稿</a><button class="btn solid" id="again">再建一篇</button></div>');$('again').onclick=()=>{$('dialog').close();s.confirmNew=true;generate()};return}
  s.confirmNew=false;
  if(!live&&location.origin!==publishedOrigin){localOptions(true);return}
- busy=true;s.status='正在连接本机排版程序…';s.error=false;s.ok=false;
+ const agent=agentId;
+ busy=true;s.status='正在连接本机 '+agents[agent]+'…';s.error=false;s.ok=false;
  for(const id of ['editable','nav','heading','connection'])$(id).inert=true;
  applySettings();$('panel').scrollTop=0;
  if(mobile())$('panel').scrollIntoView({block:'start'});
  const report=message=>{s.status=message;statusView()};
  let submitted=false;
  try{
-  const key=await connect(report);
+  const key=await connect(report,agent);
   if(!key){s.status='未连接本机，材料已保留在本页。';s.error=true;localOptions(false);return}
   report('正在读取本期材料和写稿规则…');
   const [files,shared]=await Promise.all([Promise.all(s.files.map(readFile)),getShared()]);
   applyConfig(shared);
-  const body={template:current,enabled:ids(),notes:s.notes,files,rules:writingRules};
+  const body={agent,template:current,enabled:ids(),notes:s.notes,files,rules:writingRules};
   if(localText()&&tpl().text)body.preface=localText();
   s.link='';s.draft=null;s.pics={};submitted=true;
   report('正在准备秀米图文…');
@@ -309,12 +323,12 @@ $('send').onclick=generate;
 $('connection').onclick=()=>{
  modal('生成秀米草稿',`
  <ol class="instructions">
- <li>选择栏目和版式，拖入材料或粘贴文字，核对前言并关闭不需要的模块。</li>
+ <li>选择栏目、版式和写稿工具，拖入材料或粘贴文字，核对前言并关闭不需要的模块。</li>
  <li>点击「生成到秀米」。若浏览器询问，请允许打开本机排版程序和访问本机。生成期间保持此页面打开。</li>
- <li>本机 Codex 撰稿选图，程序按模板新建图文并重新打开核验。点击「打开秀米新稿」继续编辑。</li>
+ <li>本次使用 ${agents[agentId]} 撰稿选图，程序按模板新建图文并重新打开核验。点击「打开秀米新稿」继续编辑。</li>
  </ol>
- <p class="muted">仅创建草稿，不发布、不覆盖旧稿。活动文字、文件名和图片缩略图会由你的 Codex 模型服务处理，选用的图片会上传到秀米。材料与账号不会上传到 GitHub。</p>
- <p class="localHelp">首次使用这台电脑时，需准备项目环境、登录 Codex 并配置秀米账号。网页版可用「启用网页唤起.cmd」开启按需启动。</p>
+ <p class="muted">仅创建草稿，不发布、不覆盖旧稿。活动文字、文件名和图片缩略图会由所选工具的模型服务处理，选用的图片会上传到秀米。不会自动切换工具。材料与账号不会上传到 GitHub。</p>
+ <p class="localHelp">请先配置秀米账号并登录所选写稿工具。${agentId==='workbuddy'?'WorkBuddy 使用腾讯命令行，首次认证可运行项目中的「登录 WorkBuddy.cmd」。':''}网页版可用「启用网页唤起.cmd」开启按需启动。</p>
  <p class="localHelp" role="status" id="diagnosis"></p>
  <div class="row dialogActions"><a class="action" target="_blank" rel="noreferrer" href="https://github.com/BenChenEternity/jygw-post#readme">查看配置说明 ↗</a><button class="btn" id="check">检测本机连接</button></div>`);
  const check=$('check'),box=$('diagnosis');
@@ -323,15 +337,12 @@ $('connection').onclick=()=>{
   check.disabled=true;
   report('正在检测本机连接，不提交材料。');
   try{
-   if(live){
-    const info=await (await fetch('/status',{cache:'no-store'})).json();
-    if(!info.codex||!info.account)return report(!info.codex?'未检测到 Codex。':'请先配置本机秀米账号。');
-   }else if(location.origin!==publishedOrigin){
+   if(!live&&location.origin!==publishedOrigin){
     return report('本地 HTML 需要在生成时通过本机窗口继续。');
-   }else if(!await connect(report)){
+   }else if(!await connect(report,agentId)){
     return report('尚未连接。请在 Edge 或 Chrome 中允许打开本机程序，或运行「启动工作台.cmd」。');
    }
-   report('已连接本机，已检测到 Codex 和秀米账号配置。未创建草稿。');
+   report('已检测到本机 '+agents[agentId]+' 写稿工具和秀米账号配置。未验证登录或使用额度。');
   }catch(err){report(err.message)}
   finally{check.disabled=false}
  };

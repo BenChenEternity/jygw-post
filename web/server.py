@@ -10,6 +10,7 @@ sys.path.insert(0,str(BASE))
 from xiumi_writer.config import credentials_path,load_credentials
 from xiumi_writer.browser import XiumiBrowser
 from author import Problem,selection,collect,contacts,write,schema,prompt,codex_path
+from workbuddy import workbuddy_command,write_workbuddy
 from native import prepare,save,article,fixed
 from shared_text import TextStore
 from render import render
@@ -43,7 +44,20 @@ def authorize(origin,key):
     if origin!=SITE or not key:return False
     with TICKET_LOCK:return TICKETS.pop(key,0)>time.monotonic()
 
-def stream_job(data,notify,writer=write,client_factory=XiumiBrowser,credentials=load_credentials,config=None):
+AGENTS={'codex':'Codex','workbuddy':'WorkBuddy'}
+
+
+def selected_agent(data):
+    agent=data.get('agent','codex')
+    if not isinstance(agent,str) or agent not in AGENTS:
+        raise Problem('请选择 Codex 或 WorkBuddy。')
+    return agent
+
+
+def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=load_credentials,config=None):
+    agent=selected_agent(data)
+    if writer is None:
+        writer=write_workbuddy if agent=='workbuddy' else write
     editions=(config or TEXTS.default)['templates']
     key,t,fields=selection(data,editions)
     if set(fields)=={'credit'}:raise Problem('请至少勾选一个正文模块。')
@@ -56,7 +70,7 @@ def stream_job(data,notify,writer=write,client_factory=XiumiBrowser,credentials=
         folder=Path(temp)
         source,photos=collect(data,folder)
         sheets=contacts(folder,photos)
-        notify(f'已整理 {len(photos)} 张图片，正在使用本地 Codex 撰稿和选图')
+        notify(f'已整理 {len(photos)} 张图片，正在使用本机 {AGENTS[agent]} 撰稿和选图')
         rules=(config or {}).get('rules','')
         result=writer(folder,prompt(key,t,fields,source,photos,rules),schema(fields,photos),sheets)
         plan=prepare(data,result,photos,source,editions)
@@ -84,7 +98,8 @@ def stream_job(data,notify,writer=write,client_factory=XiumiBrowser,credentials=
         notify('已保存并核验秀米新稿',saved=link,verified=True)
 
 def http_info():
-    return {'service':'jygw-studio','codex':bool(codex_path()),'account':credentials_path().is_file()}
+    return {'service':'jygw-studio','codex':bool(codex_path()),'workbuddy':bool(workbuddy_command()),
+            'account':credentials_path().is_file()}
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -146,7 +161,9 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(90)
             data=json.loads(self.rfile.read(size))
             if not isinstance(data,dict):raise Problem('请检查提交的材料。')
-            if not codex_path():raise Problem('未找到本地 Codex CLI，请在安装 Codex 后重新启动工作台。')
+            agent=selected_agent(data)
+            if agent=='codex' and not codex_path():raise Problem('本机未找到 Codex，请检查安装环境。')
+            if agent=='workbuddy' and not workbuddy_command():raise Problem('本机未找到 WorkBuddy 写稿工具，请检查安装环境。')
             if not credentials_path().is_file():raise Problem('请先运行「配置秀米账号.cmd」保存本机秀米账号。')
             emit('正在同步 GitHub 固定文案和署名')
             snapshot={**TEXTS.refresh(force=True)}
@@ -157,7 +174,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,Problem) as exc:emit(str(exc)[:450],error=True)
         except Exception as exc:
             print('任务停止',type(exc).__name__,flush=True)
-            emit('未能完成任务。请检查文档格式、Codex 和秀米账号设置。',error=True)
+            emit('未能完成任务。请检查文档格式、写稿工具和秀米账号设置。',error=True)
         finally:
             self.server.last_use=time.monotonic()
             LOCK.release()

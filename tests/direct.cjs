@@ -22,8 +22,13 @@ const env={live:false,location:{origin:site},AbortSignal,TextDecoderStream,setTi
   posts++;
   return new Response(events.map(e=>JSON.stringify(e)).join('\n'));
  }};
-const api=vm.runInNewContext(code+';({connect,writeDraft})',env);
+const api=vm.runInNewContext(code+';({connect,writeDraft,checkAgent})',env);
 async function test(){
+ api.checkAgent({codex:false,workbuddy:true,account:true},'workbuddy');
+ assert.throws(()=>api.checkAgent({codex:true,account:true},'workbuddy'),/版本较旧/);
+ assert.throws(()=>api.checkAgent({workbuddy:false,codex:true,account:true},'workbuddy'),/未找到 WorkBuddy/);
+ assert.throws(()=>api.checkAgent({workbuddy:true,codex:false,account:true},'codex'),/未找到 Codex/);
+ assert.throws(()=>api.checkAgent({account:true},'__proto__'),/请选择/);
  const key=await api.connect(()=>{});
  assert.equal(key,ticket);
  assert.equal(wakes,1);

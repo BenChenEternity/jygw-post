@@ -5,6 +5,14 @@ const wakeLink='jygw-post://start';
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const materialExt=/\.(txt|docx|pptx|pdf|md|csv|jpe?g|gif|png|webp|bmp)$/i;
 const draftLink=/^https:\/\/xiumi\.us\/studio\/v5#\/paper\/for\/[1-9]\d*\/cube\/0$/;
+const agents={codex:'Codex',workbuddy:'WorkBuddy'};
+
+function checkAgent(info,agent){
+ if(!Object.hasOwn(agents,agent))throw Error('请选择 Codex 或 WorkBuddy。');
+ if(agent==='workbuddy'&&!Object.hasOwn(info,'workbuddy'))throw Error('本机排版程序版本较旧，暂不支持 WorkBuddy。请更新并重启本机工作台。');
+ if(!info[agent])throw Error('本机未找到 '+agents[agent]+' 的写稿工具，请检查安装。');
+ if(!info.account)throw Error('请在本机项目中运行「配置秀米账号.cmd」，完成首次配置后再生成。');
+}
 
 async function ticket(timeout){
  const response=await fetch(loopback+'/connect',{
@@ -24,8 +32,13 @@ function wake(){
  a.click();a.remove();
 }
 
-async function connect(report){
- if(live)return token;
+async function connect(report,agent='codex'){
+ if(live){
+  const response=await fetch('/status',{cache:'no-store'});
+  if(!response.ok)throw Error('本机连接已过期，请刷新页面。');
+  checkAgent(await response.json(),agent);
+  return token;
+ }
  if(location.origin!==publishedOrigin)return null;
  let info;
  try{info=await ticket(1300)}catch{
@@ -37,8 +50,7 @@ async function connect(report){
   }
  }
  if(!info)return null;
- if(!info.codex)throw Error('本机没有找到 Codex，请检查 Codex 是否已安装并登录。');
- if(!info.account)throw Error('请在本机项目中运行「配置秀米账号.cmd」，完成首次配置后再生成。');
+ checkAgent(info,agent);
  return info.ticket;
 }
 
@@ -76,7 +88,7 @@ function openLocalWithInputs(){
  const s=state();
  const target=window.open(loopback+'/#receive','_blank');
  if(!target){toast('请允许打开本机工作台窗口');return}
- const message={kind:'jygw-inputs',template:current,disabled:[...s.disabled],
+ const message={kind:'jygw-inputs',agent:agentId,template:current,disabled:[...s.disabled],
                 files:s.files,notes:s.notes,preface:localText()};
  function send(event){
   if(event.origin!==loopback||event.source!==target||event.data!=='jygw-ready')return;
@@ -98,6 +110,8 @@ function receiveInputs(){
   if(!data||data.kind!=='jygw-inputs'||!Object.hasOwn(templates,data.template)||
      !Array.isArray(data.files)||!data.files.every(f=>f instanceof File)||
      !Array.isArray(data.disabled)||typeof data.notes!=='string'||typeof data.preface!=='string')return;
+  if(!Object.hasOwn(agents,data.agent))return;
+  chooseAgent(data.agent,false);
   current=data.template;
   const s=state();
   s.notes=data.notes.slice(0,18000);
