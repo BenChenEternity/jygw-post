@@ -129,6 +129,12 @@ def test_writer_rejects_errors_and_wrong_sections():
         workbuddy.decode_reply(b'invalid', 'A', shape)
 
 
+def test_missing_byline_names_do_not_block_valid_reply():
+    shape = author.schema({'b0': [], 'credit': ['核对', '署名', '文字、审核']}, {})
+    raw = json.dumps(dict(job='A', **sample())).encode()
+    assert workbuddy.decode_reply(raw, 'A', shape)['sections']['credit'] == []
+
+
 @pytest.mark.parametrize('key', ['codex', 'workbuddy', None])
 def test_routes_to_only_selected_writer(monkeypatch, key):
     calls = []

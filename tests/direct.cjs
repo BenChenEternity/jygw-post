@@ -32,6 +32,9 @@ function testSelection(){
                        documentElement:{style:{setProperty(){}}}},
              location:{origin:site},window:{},setTimeout(){},clearTimeout(){},setInterval(){}};
  const choose=vm.runInNewContext(html.split('<script>')[1].split('</script>')[0]+';chooseAgent',page);
+ assert.match(fields.modules.innerHTML,/data-jump="credit"/);
+ assert.doesNotMatch(fields.modules.innerHTML,/data-toggle="credit"/);
+ assert.match(fields.paper.innerHTML,/文字  \|  \u3000\u3000/);
  choose('workbuddy',false);
  assert.equal(fields.skillTools.hidden,false);
  assert.match(fields.skillFile.href,/^data:application\/zip;base64,UEs/);

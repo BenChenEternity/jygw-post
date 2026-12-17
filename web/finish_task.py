@@ -100,7 +100,9 @@ def validate(archive, result_path, root):
                 if key == 'credit':
                     check(editions[task['template']]['credits'].get(row['heading']) == '', '署名岗位不匹配或已有固定姓名。')
         source, photos = materials(z, task, root)
-    plan = prepare({'template': task['template'], 'enabled': task['enabled']}, result, photos, source, editions)
+    # Already exported v1 archives keep the layout chosen when they were made.
+    plan = prepare({'template': task['template'], 'enabled': task['enabled']}, result, photos, source, editions,
+                   include_credit='credit' in task['enabled'])
     article(plan, {k: 'https://img.xiumi.us/local-check' for k in photos if k not in fixed})
     return plan, photos
 

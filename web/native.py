@@ -19,7 +19,7 @@ old_ids={str(t['ref']) for t in catalog['templates'].values() if 'ref' in t}|{'7
 def lines(value):
     return [s.strip() for s in value.splitlines() if s.strip()]
 
-def prepare(payload, result, photos, source,editions=None):
+def prepare(payload, result, photos, source,editions=None,*,include_credit=True):
     key,t,fields=selection(payload,editions)
     col=next(c for c in catalog['columns'] if key.startswith(c['key']))
     title=MARK.sub(r'\1',result.get('title','').strip())
@@ -59,24 +59,21 @@ def prepare(payload, result, photos, source,editions=None):
             if t.get('tail'):pic(t['tail'])
         if role=='固定':
             put('poem',desc,role='closing');continue
-        if id not in fields:continue
-        entries=result.get('sections',{}).get(id,[])
+        if id=='credit':
+            if not include_credit:continue
+        elif id not in fields:continue
+        entries=result.get('sections',{}).get(id,[]) if id in fields else []
         if not isinstance(entries,list) or len(entries)>350:raise Problem(f'{block} 的返回格式异常。')
         if id=='credit':
             names=dict(t.get('credits') or dict.fromkeys(desc.split('、'),''))
             for row in entries:
                 label=row['heading'].strip()
                 person=row['text'].strip()
+                if re.fullmatch(r'(?:未提供|未注明|未署名|待定|待补充|待填写|暂无|无|空白|[-—_]+)',person):continue
                 if label in names and not names[label] and person and '\n' not in person and len(person)<=140:
                     names[label]=person
-            byline='\n'.join(f'{role}  |  {name}' for role,name in names.items() if name)
-            if byline:put('credit',byline)
-            missing=[label for label,name in names.items() if not name]
-            if missing:
-                if len(missing)==len(names):
-                    missing_notice('署名','未提供署名，已略去'+'、'.join(missing)+'。')
-                else:
-                    notices.append('署名中缺少'+'、'.join(missing)+'，已略去。')
+            blank='\u3000\u3000'
+            put('credit','\n'.join(f'{role}  |  {name or blank}' for role,name in names.items()))
             continue
         is_guest=block in guest_titles
         if is_guest:

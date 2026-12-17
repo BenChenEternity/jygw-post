@@ -133,6 +133,8 @@ def decode_reply(raw, code, shape):
         raise Problem('桌面版返回的文件不是有效 JSON，未写入秀米。') from None
     if not isinstance(value, dict) or value.pop('job', None) != code:
         raise Problem('返回的任务码不匹配，未写入秀米。')
+    if isinstance(value.get('sections'), dict) and 'credit' in shape['properties']['sections']['properties']:
+        value['sections'].setdefault('credit', [])
     if not validate(value, shape):
         raise Problem('桌面版返回的模块或配图编号不符合本次模板，未写入秀米。')
     return value

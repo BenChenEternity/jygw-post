@@ -51,14 +51,14 @@ function buildRows(t){
  if(t.org)rows.push(['固定','主办单位',t.org,'org']);
  if(t.type==='回顾')rows.push(['固定','结束标记','END','end']);
  if(t.tail)rows.push(['固定','尾图',t.tail===tower?'博雅塔水彩插画':'校门分隔线','tail']);
- rows.push(['核对','署名',t.credit||(t.type==='回顾'?'文字、摄影、编辑、审核':'文字、编辑、审核'),'credit']);
+ rows.push(['固定','署名',t.credit||(t.type==='回顾'?'文字、摄影、编辑、审核':'文字、编辑、审核'),'credit']);
  return rows;
 }
 function paperRows(rows){
  return rows.map(([kind,title,desc,id])=>{
   if(id==='tail')return img(tpl().tail,'尾图','id="tail"');
   if(id==='end')return '<div class="end" id="end">END</div>';
-  if(id==='credit')return '<div class="credit" id="credit">'+desc.split('、').map(t=>esc(t)+'  |  '+esc(tpl().credits?.[t]||'从材料提取')).join('<br>')+'</div>';
+  if(id==='credit')return '<div class="credit" id="credit">'+desc.split('、').map(t=>esc(t)+'  |  '+esc(tpl().credits?.[t]||'\u3000\u3000')).join('<br>')+'</div>';
   if(kind==='固定')return '<div id="'+id+'" class="poem">'+showRuns(tpl().fixedRuns[id==='org'||id==='intro'?id:'closing'])+'</div>';
   return '<section class="slot" id="'+id+'">'+icon(kind==='选图'?'pic':kind==='写稿'?'edit':'paper',15)+esc(title)+'<p>'+esc(desc)+'</p></section>';
  }).join('');
@@ -105,7 +105,8 @@ for(const radio of document.querySelectorAll('input[name="agent"]')){
 const state=()=>states[current]??={files:[],notes:'',disabled:new Set(),draft:null,pics:{},status:'',link:'',ok:false,error:false};
 const picture=f=>/\.(jpe?g|png|gif|webp|bmp)$/i.test(f.name);
 const activeRows=()=>buildRows(tpl()).filter(r=>r[0]!=='固定'&&!state().disabled.has(r[3]));
-const ids=()=>activeRows().map(r=>r[3]==='credit'?'credit':r[3].replace('block','b'));
+// The byline is always present. Only unconfigured names need to be extracted.
+const ids=()=>[...activeRows().map(r=>r[3].replace('block','b')),'credit'];
 function localStatus(){
  $('local').innerHTML=icon('shield',16)+(live?'本机工作台':'本机自动排版');
  $('localHint').textContent='只生成秀米草稿，不发布';
@@ -236,7 +237,7 @@ function updatePaper(){
    return '<div class="'+({caption:'caption',credit:'credit',poem:'poem',end:'end'}[o.kind]||'prose')+'">'+(o.runs?showRuns(o.runs):esc(o.text))+'</div>';
   }).join('');return;
  }
- const rows=buildRows(t).filter(r=>!s.disabled.has(r[3]));
+ const rows=buildRows(t).filter(r=>r[0]==='固定'||!s.disabled.has(r[3]));
  const intro=rows.filter(r=>r[3]==='intro'),rest=rows.filter(r=>r[3]!=='intro');
  $('paper').innerHTML=img(brand,'学院统一头图','id="head"')+(c.theme&&!t.noTheme?img(c.theme,c.name+'主题图','class="topic" id="theme"'):'')+paperRows(intro)+
  (t.text?prefaceView(label(),prefaceHTML()):'')+paperRows(rest);
@@ -247,7 +248,7 @@ function controls(){
  $('modules').innerHTML=titleLine('内容模块','<span class="subtle">已启用 '+activeRows().length+' / '+all.length+'</span>')+
  '<p class="subtle" style="margin:4px 0 6px">关闭的模块不会交给 AI 撰写，也不会出现在新稿中。</p>'+
  rows.map(([kind,title,desc,id])=>{
- const off=s.disabled.has(id),fixed=kind==='固定';
+ const fixed=kind==='固定',off=!fixed&&s.disabled.has(id);
  if(id==='credit')desc=Object.entries(t.credits).map(([role,person])=>person?role+' '+person:role).join('、');
  return '<div class="lineitem row '+(off?'off':'')+'">'+labelChip(kind)+'<button class="mid" '+(s.draft||off?'disabled':'data-jump="'+id+'"')+'><b>'+esc(title)+'</b><small>'+esc(desc.split('\n')[0])+(desc.includes('\n')?'…':'')+'</small></button>'+(fixed?'<span class="locked">'+icon('lock',16)+'</span>':'<button type="button" class="toggle" role="switch" data-toggle="'+id+'" aria-label="'+esc(title)+'" aria-checked="'+(!off)+'"><i></i></button>')+'</div>';
  }).join('');

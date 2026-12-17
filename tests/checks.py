@@ -162,8 +162,19 @@ assert [x['text'] for x in flow if x['kind']=='poem']==['新引语','【主办�
 assert flow[-1]['text']=='文字  |  本期作者\n编辑  |  栏目编辑\n审核  |  默认审核'
 assert '栏目编辑' in str(content_signature(native.article({'key':'yl1','title':'测试','summary':'','color':'#8c0000','flow':flow},{})))
 flow=check_byline('yl1',['b0'],[],'**仅本机**')
-assert '仅本机' in str(flow) and not any(x['kind']=='credit' for x in flow)
+assert '仅本机' in str(flow) and flow[-1]['kind']=='credit'
+assert flow[-1]['text']=='文字  |  \u3000\u3000\n编辑  |  栏目编辑\n审核  |  默认审核'
 flow=check_byline('gz1',['b0','credit'],[])
 assert flow[-1]['text']=='文字  |  默认撰稿\n编辑  |  默认编辑\n审核  |  默认审核'
-print('Configured bylines, overrides, AI fallback, disabled bylines and native components OK')
+for key, t in start['templates'].items():
+    section=next(k for k,b in author.sections(t).items() if k!='credit' and b[0]!='固定' and b[0]!='选图')
+    payload={'template':key,'enabled':[section,'credit']}
+    result={'title':'测试', 'sections':{section:[row('正文')], 'credit':[]}}
+    plan=native.prepare(payload,result,{},'',start['templates'])
+    byline=plan['flow'][-1]
+    expected=[label+'  |  '+(name or '\u3000\u3000') for label,name in t['credits'].items()]
+    assert byline['kind']=='credit' and byline['text'].splitlines()==expected
+    saved=native.article(plan,{})['cubes'][0]['pages'][0]['layers'][0]['comps']['items'][-1]
+    assert saved['txt1']['text'].count('<p>')==len(t['credits'])
+print('Fixed bylines, overrides, missing names and native components OK')
 print('PASS')
