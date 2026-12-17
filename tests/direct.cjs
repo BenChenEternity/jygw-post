@@ -23,7 +23,40 @@ const env={live:false,location:{origin:site},AbortSignal,TextDecoderStream,setTi
   return new Response(events.map(e=>JSON.stringify(e)).join('\n'));
  }};
 const api=vm.runInNewContext(code+';({connect,writeDraft,checkAgent,desktopAction})',env);
+function testSelection(){
+ // Run the rendered page offline, with only the DOM operations used during file selection.
+ const html=fs.readFileSync(process.argv.includes('--stdin')?0:__dirname+'/../docs/index.html','utf8');
+ const fields={};
+ const get=id=>fields[id]??={style:{},dataset:{},addEventListener(){}};
+ const page={document:{hidden:true,getElementById:get,querySelectorAll:()=>[],addEventListener(){},
+                       documentElement:{style:{setProperty(){}}}},
+             location:{origin:site},window:{},setTimeout(){},clearTimeout(){},setInterval(){}};
+ vm.runInNewContext(html.split('<script>')[1].split('</script>')[0],page);
+ const pick=(size,name='测试.docx')=>{
+  fields.files.files=[{name,size,lastModified:1}];
+  fields.files.onchange();
+ };
+ pick(40960);
+ assert.match(fields.fileList.innerHTML,/<small>40 KB<\/small>/);
+ assert.equal(fields.fileSum.textContent,'已添加 1 个文件，共 40 KB');
+ assert.equal(fields.fileNext.hidden,false);
+ pick(40960);
+ assert.match(fields.message.textContent,/已在材料列表/);
+ pick(0,'空白.docx');
+ assert.match(fields.message.textContent,/空文件/);
+ pick(40960,'附件.pdf');
+ assert.equal(fields.fileSum.textContent,'已添加 2 个文件，共 80 KB');
+ fields.clear.onclick();
+ assert.equal(fields.fileNext.hidden,true);
+ assert.equal(fields.fileSum.textContent,'');
+ pick(1,'小文件.txt');
+ assert.match(fields.fileSum.textContent,/共 1 B$/);
+ fields.clear.onclick();
+ pick(1572864);
+ assert.match(fields.fileSum.textContent,/共 1.5 MB$/);
+}
 async function test(){
+ testSelection();
  const ready={codex:false,workbuddy:true,workbuddyMode:'desktop-skill-v1',workbuddySkill:true,account:true};
  api.checkAgent(ready,'workbuddy');
  assert.throws(()=>api.checkAgent({workbuddy:true,account:true},'workbuddy'),/版本较旧/);

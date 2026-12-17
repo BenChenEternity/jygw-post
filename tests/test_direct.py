@@ -129,4 +129,4 @@ def test_web_action_and_fixed_startup_command(monkeypatch, tmp_path):
     cmd = register_link.handler_command()
     assert 'pythonw.exe' in cmd and '--on-demand' in cmd and '%' not in cmd
     if shutil.which('node'):
-        subprocess.run(['node', str(ROOT / 'tests/direct.cjs')], check=True)
+        subprocess.run(['node', str(ROOT / 'tests/direct.cjs'), '--stdin'], input=html.encode('utf-8'), check=True)

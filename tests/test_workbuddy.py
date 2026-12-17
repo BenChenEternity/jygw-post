@@ -10,6 +10,7 @@ import sys
 import threading
 
 import pytest
+from docx import Document
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -163,12 +164,17 @@ def test_desktop_stream_through_native_layout_with_simulated_save(desktop, monke
     monkeypatch.setattr(server, 'stream_job',
                         lambda *a, **kw: stream(*a, credentials=lambda: None,
                                                 client_factory=lambda *a, **kw: nullcontext('offline'), **kw))
-    files = []
+    doc = Document()
+    doc.add_heading('色彩体验课', level=1)
+    doc.add_paragraph('本期活动将举办红色主题展示。')
+    buf = BytesIO()
+    doc.save(buf)
+    files = [dict(name='体验课方案.docx', data=base64.b64encode(buf.getvalue()).decode())]
     for color in ['blue', 'red']:
         buf = BytesIO()
         Image.new('RGB', (100, 100), color).save(buf, format='PNG')
         files.append(dict(name=color+'.png', data=base64.b64encode(buf.getvalue()).decode()))
-    data = dict(template='pt1', notes='色彩体验课', enabled=['b0'], files=files,
+    data = dict(template='pt1', notes='', enabled=['b0'], files=files,
                 agent='workbuddy', workbuddyMode='desktop-skill-v1')
     with server.LocalServer(('127.0.0.1', 0), server.Handler) as app:
         worker = threading.Thread(target=app.handle_request, daemon=True)
@@ -189,7 +195,7 @@ def test_desktop_stream_through_native_layout_with_simulated_save(desktop, monke
                     assert not saved
                     code = e['desktop']['code']
                     folder = workbuddy.INBOX / code
-                    assert '色彩体验课' in (folder / 'request.md').read_text('utf-8')
+                    assert '本期活动将举办红色主题展示。' in (folder / 'request.md').read_text('utf-8')
                     result = dict(sample('P2'), job=code, title='色彩体验课预告')
                     result['sections']['b0'][0]['text'] = '色彩体验课将举办**红色主题展示**。'
                     (folder / 'reply.json').write_text(json.dumps(result), encoding='utf-8')

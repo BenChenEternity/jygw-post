@@ -159,14 +159,20 @@ function prefaceView(heading,html){
  return '<section id="preface"><div class="cap" style="color:'+title+'">'+esc(heading)+'</div><div class="prose" style="color:'+(['qc2','yl2'].includes(current)?'#6b6b6b':'#3e3e3e')+'">'+html.split('\n').map(q=>'<p>'+q+'</p>').join('')+'</div></section>';
 }
 function markChange(){const s=state();s.draft=null;s.pics={};s.error=false;s.status='';s.ok=false}
+function fileSize(bytes){
+ if(bytes<1024)return bytes+' B';
+ if(bytes<1048576)return Number((bytes/1024).toFixed(1))+' KB';
+ return Number((bytes/1048576).toFixed(2))+' MB';
+}
 function applySettings(){
  const s=state();
  $('notes').value=s.notes;
  $('send').disabled=busy;
  $('send').innerHTML=busy?'正在生成…':icon('route',16)+'生成到秀米';
  $('clear').hidden=!s.files.length&&!s.notes;
- $('fileList').innerHTML=s.files.map((file,i)=>'<div class="fileline row">'+(picture(file)?'<img alt="" src="'+file.preview+'">':icon('paper',17))+'<span title="'+esc(file.name)+'">'+esc(file.name)+'</span><small>'+Math.max(.01,file.size/1048576).toFixed(2)+' MB</small><button aria-label="移除材料 '+esc(file.name)+'" data-remove-file="'+i+'">'+icon('close',15)+'</button></div>').join('');
- $('fileSum').textContent=s.files.length?'已选 '+s.files.length+' 个文件，共 '+(s.files.reduce((a,b)=>a+b.size,0)/1048576).toFixed(1)+' MB':'';
+ $('fileList').innerHTML=s.files.map((file,i)=>'<div class="fileline row">'+(picture(file)?'<img alt="" src="'+file.preview+'">':icon('paper',17))+'<span title="'+esc(file.name)+'">'+esc(file.name)+'</span><small>'+fileSize(file.size)+'</small><button aria-label="移除材料 '+esc(file.name)+'" data-remove-file="'+i+'">'+icon('close',15)+'</button></div>').join('');
+ $('fileSum').textContent=s.files.length?'已添加 '+s.files.length+' 个文件，共 '+fileSize(s.files.reduce((a,b)=>a+b.size,0)):'';
+ $('fileNext').hidden=!s.files.length||busy||s.ok;
  statusView();
 }
 function statusView(){
@@ -205,14 +211,15 @@ function showDesktop(box,{code,key}){
 }
 function addFiles(files){
  if(busy)return;
- const s=state();let problems=[];
+ const s=state(),before=s.files.length,problems=[];
  for(const f of files){
   if(!materialExt.test(f.name)){problems.push('暂不支持 '+f.name);continue}
+  if(!f.size){problems.push(f.name+' 是空文件，请检查后重新添加。');continue}
+  if(s.files.some(x=>x.size===f.size&&x.name===f.name&&x.lastModified===f.lastModified)){problems.push(f.name+' 已在材料列表中。');continue}
   if(f.size>40*1048576||s.files.length>=100||s.files.reduce((a,x)=>a+x.size,0)+f.size>120*1048576){problems.push('单个文件限 40 MB，合计限 120 MB、100 个文件。');continue}
-  if(s.files.find(x=>x.size===f.size&&x.name===f.name&&x.lastModified===f.lastModified))continue;
   if(picture(f))f.preview=URL.createObjectURL(f);s.files.push(f);
  }
- markChange();applySettings();updatePaper();
+ if(s.files.length!==before){markChange();applySettings();updatePaper()}
  if(problems.length)toast(problems[0]);
 }
 function updatePaper(){
