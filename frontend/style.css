@@ -170,3 +170,5 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 .desktopJob .between{margin-top:8px}
 #status .spin{display:inline-block}
 @media(max-width:670px){#publish{padding:8px 9px;font-size:12px}.bar #connection{display:none}}
+.desktopJob kbd{font:600 12px system-ui,sans-serif;border:1px solid var(--rule);border-bottom-width:2px;background:white;color:var(--fg);padding:1px 5px;border-radius:5px}
+.desktopJob [data-recopy]{font-weight:600}

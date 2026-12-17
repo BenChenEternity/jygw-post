@@ -142,29 +142,23 @@ def launch():
 
 
 def start(phrase):
-    """Only report success after the desktop acknowledges. A lost receipt must not resend."""
+    """Copy just the instruction, and launch only after a successful clipboard write."""
     root = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1] / 'build/desktop'))
     binary = root / 'host/JygwWindow.exe'
     if not binary.is_file():
         raise Problem('工作台组件不完整，请重新下载桌面版。')
     try:
-        path = launch()
-        result = subprocess.run([str(binary), '--workbuddy', str(path.parent)],
-                                input=phrase.encode('utf-8'), stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, timeout=45,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
-    except subprocess.TimeoutExpired:
-        return False  # Listen for this job only. The sender may already have submitted it.
-    except OSError:
-        raise Problem('WorkBuddy 启动失败，请检查桌面版安装。') from None
-    errors = {
-        1: '未找到已登录的 WorkBuddy 窗口，请登录后重新生成。',
-        2: 'WorkBuddy 没有进入新建任务页，已停止，未向旧会话发送。',
-        3: '未找到唯一的空白输入框，请保留已有内容并在空白任务页重新生成。',
-        4: 'WorkBuddy 输入框没有接收完整指令，已停止发送。',
-        5: '无法安全定位当前任务的发送控件，已停止发送。',
-        6: '另一窗口正在提交 WorkBuddy 任务，请稍后再生成。',
-    }
-    if result.returncode in errors:
-        raise Problem(errors[result.returncode])
-    return result.returncode == 0
+        copied = subprocess.run(
+            [str(binary), '--copy-workbuddy'], input=phrase.encode('utf-8'),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        copied = False
+    if not copied:
+        return dict(copied=False, opened=False)
+    try:
+        launch()
+    except (Problem, OSError):
+        return dict(copied=True, opened=False)
+    return dict(copied=True, opened=True)

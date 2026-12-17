@@ -59,7 +59,7 @@ def desktop(tmp_path, monkeypatch):
     app.touch()
     monkeypatch.setattr(workbuddy, 'desktop_path', lambda: app)
     monkeypatch.setattr(workbuddy, 'INBOX', tmp_path / 'inbox')
-    monkeypatch.setattr(workbuddy, 'start', lambda phrase: True)
+    monkeypatch.setattr(workbuddy, 'start', lambda phrase: dict(copied=True, opened=True))
     return app
 
 
@@ -133,11 +133,12 @@ def test_desktop_revisions_and_explicit_publish(desktop, monkeypatch):
                 agent='workbuddy',completion='saved')
     result = space.generate(data, emit, None)
     code = result['desktop']['code']
-    assert result['desktop'] == {'code': code, 'accepted': True}
+    assert result['desktop'] == {'code': code, 'copied': True, 'opened': True}
     path = workbuddy.INBOX / code / 'reply.json'
     assert '本期活动将举办红色主题展示。' in (path.parent/'request.md').read_text('utf-8')
     ref = dict(template='pt1', key=result['key'], version=0)
     assert space.action('refresh', ref, emit) == {}
+    assert space.action('recopy', ref, emit) == {'desktop': result['desktop']}
     with pytest.raises(author.Problem):
         space.action('publish', ref, emit)
     def change(title, photo):
@@ -145,7 +146,7 @@ def test_desktop_revisions_and_explicit_publish(desktop, monkeypatch):
         reply['sections']['b0'][0]['text'] = '色彩体验课将举办**主题展示**。'
         path.write_text(json.dumps(reply), encoding='utf-8')
     change('初稿', 'P1')
-    first = space.action('refresh', ref, emit)
+    first = space.action('recopy', ref, emit)
     assert first['version'] == 1 and set(first['previews']) == {'P1'}
     ref['version'] = 1
     change('修订稿', 'P2')
@@ -178,3 +179,33 @@ def test_codex_generates_only_local_preview(monkeypatch):
     result = space.generate(data, lambda m: None, None)
     assert result['version'] == 1 and result['plan']['title'] == '示例'
     space.close()
+
+
+def test_clipboard_retry_preserves_task_and_skips_launch_on_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(workbuddy, 'INBOX', tmp_path / 'inbox')
+    monkeypatch.setattr(workbuddy.sys, '_MEIPASS', str(tmp_path), raising=False)
+    (tmp_path / 'host').mkdir()
+    (tmp_path / 'host/JygwWindow.exe').touch()
+    sent, opened = [], []
+
+    def copy(cmd, **options):
+        assert cmd[1:] == ['--copy-workbuddy']
+        sent.append(options['input'])
+        return workbuddy.subprocess.CompletedProcess(cmd, int(len(sent) == 1))
+
+    monkeypatch.setattr(workbuddy.subprocess, 'run', copy)
+    monkeypatch.setattr(workbuddy, 'launch', lambda: opened.append(True))
+    space = drafting.Workspace()
+    data = dict(template='yl1', enabled=['b0'], agent='workbuddy', notes='只在本地的材料')
+    emit = lambda *a: None
+    try:
+        first = space.generate(data, emit, None)
+        assert not first['desktop']['copied'] and not opened
+        ref = dict(template='yl1', key=first['key'], version=0)
+        retry = space.action('recopy', ref, emit)
+        assert retry['desktop']['code'] == first['desktop']['code']
+        assert retry['desktop']['copied'] and retry['desktop']['opened']
+        assert len(sent) == 2 and sent[0] == sent[1] and opened == [True]
+        assert '只在本地的材料' not in sent[0].decode() and 'request.md' in sent[0].decode()
+    finally:
+        space.close()

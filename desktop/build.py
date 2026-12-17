@@ -47,8 +47,6 @@ def build(work,dist,host_only=False):
                     '/win32manifest:'+str(HERE/'app.manifest'),'/win32icon:'+str(icon),
                     '/out:JygwWindow.exe','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
                     '/r:Microsoft.Web.WebView2.Core.dll','/r:Microsoft.Web.WebView2.WinForms.dll',
-                    *['/r:'+str(csc.parent/'WPF'/name) for name in
-                      ('UIAutomationClient.dll','UIAutomationTypes.dll','WindowsBase.dll')],
                     str(HERE/'WorkBuddy.cs'), str(HERE/'Window.cs')],cwd=host,check=True)
     if host_only:return
     license_dir=work/'notices'

@@ -82,7 +82,7 @@ function chooseAgent(value,remember){
  if(busy||!Object.hasOwn(agents,value))return;
  agentId=value;
  for(const radio of document.querySelectorAll('input[name="agent"]'))radio.checked=radio.value===value;
- $('writerName').textContent=value==='workbuddy'?'在 WorkBuddy 同一会话继续改稿，预览自动更新。':'Codex 撰稿选图，按模板自动排版。';
+ $('writerName').textContent=value==='workbuddy'?'生成时自动复制指令并打开 WorkBuddy，请在新任务中粘贴并发送。':'Codex 撰稿选图，按模板自动排版。';
  if(remember){writerPicked=true;try{localStorage.setItem(writerKey,value)}catch{}}
 }
 try{chooseAgent(localStorage.getItem(writerKey),false)}catch{}
@@ -153,7 +153,7 @@ function markChange(){clearPreview(state());buttons()}
 function buttons(){
  const s=state(),waiting=s.desktop&&!s.version;
  $('send').disabled=busy||!!waiting;
- $('send').innerHTML=operation==='generate'?'正在生成…':waiting?(s.desktop.accepted?'等待回稿…':'确认中…'):icon('edit',16)+(s.draft?'重新生成':'生成');
+ $('send').innerHTML=operation==='generate'?'正在生成…':waiting?(s.desktop.copied?'等待回稿…':'待复制'):icon('edit',16)+(s.draft?'重新生成':'生成');
  const publish=$('publish');
  publish.disabled=busy||!s.key||!s.version||s.blocked||!!s.link;
  publish.innerHTML=operation==='publish'?'正在发布…':s.link?'已存入秀米':icon('route',16)+'发布到秀米';
@@ -183,14 +183,34 @@ function statusView(){
  (s.draft?.notices?.length?'<details><summary>有 '+s.draft.notices.length+' 项材料需要核对</summary>'+s.draft.notices.map(m=>'<div>'+esc(m)+'</div>').join('')+'</details>':'');
  if(s.desktop&&!busy)showDesktop(box,s);
 }
+function handoff(s,desktop){
+ s.desktop=desktop;
+ s.blocked=false;s.ok=false;s.error=!desktop.copied;
+ s.status=!desktop.copied?'指令未复制，请点击下方按钮重试。':
+   desktop.opened?'写稿指令已复制，请在 WorkBuddy 新任务中粘贴并发送。':
+   '写稿指令已复制。请自行打开 WorkBuddy，在新任务中粘贴并发送。';
+}
+async function recopy(s){
+ if(busy||s!==state()||!s.desktop||s.version||!s.key)return;
+ lockTask('recopy');
+ s.status='正在重新复制本次指令…';s.error=false;statusView();
+ try{
+  const result=await callHost('recopy',{template:current,key:s.key,version:s.version});
+  if(result.plan){receivePreview(s,result);$('desk').scrollTop=0}
+  else handoff(s,result.desktop);
+ }catch(err){s.error=true;s.status=err.message}
+ finally{lockTask('');controls();refreshDraft()}
+}
 function showDesktop(box,s){
- const {code,accepted}=s.desktop;
  const ready=!!s.version;
- const info=ready?'在 WorkBuddy 原会话继续提出修改。右侧出现新版后再发布。':
-   accepted?'已自动提交写稿任务，回稿后会在右侧排版。':'正在检查本次回稿。为避免重复，工作台不会再次发送。';
- box.insertAdjacentHTML('beforeend','<div class="desktopJob"><p>'+esc(info)+'</p>'+
-  '<div class="between"><span class="subtle">WorkBuddy · '+esc(code)+'</span>'+
+ const info=ready?'在 WorkBuddy 原会话继续提出修改，预览会自动刷新。请确认新版后再发布。':
+   s.desktop.copied?'按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴，再按 <kbd>Enter</kbd> 发送。已发送请等待回稿，无需重复操作。':
+   '请先重新复制，成功后再粘贴。材料和任务码会保留。';
+ box.insertAdjacentHTML('beforeend','<div class="desktopJob"><p>'+info+'</p>'+
+  '<div class="between">'+(ready?'':'<button class="action" data-recopy>重新复制并打开 WorkBuddy</button>')+
+  '<span class="subtle">任务 '+esc(s.desktop.code)+'</span>'+
   '<button class="action" data-stop>'+(ready?'放弃本稿':'取消等待')+'</button></div></div>');
+ if(!ready)box.querySelector('[data-recopy]').onclick=()=>recopy(s);
  box.querySelector('[data-stop]').onclick=()=>{
   if(ready&&!window.confirm('放弃这份预览并停止接收本次修改？本期材料将保留。'))return;
   clearPreview(s);controls();
@@ -346,7 +366,7 @@ async function refreshDraft(){
    if(current===template){controls();$('desk').scrollTop=0}
   }else if(s.blocked){
    s.blocked=false;s.error=false;s.ok=!!s.version;
-   s.status=s.version?'已恢复第 '+s.version+' 版预览。':'正在检查 WorkBuddy 回稿…';
+   if(s.version)s.status='已恢复第 '+s.version+' 版预览。';else handoff(s,s.desktop);
    if(current===template)statusView();
   }
  }catch(err){
@@ -379,9 +399,7 @@ async function generate(){
   clearPreview(s,false);
   s.key=result.key;trackLocal();
   if(result.desktop){
-   s.desktop=result.desktop;
-   s.error=!s.desktop.accepted;
-   s.status=s.desktop.accepted?'WorkBuddy 已接收，等待回稿…':'未能确认 WorkBuddy 已接收任务。';
+   handoff(s,result.desktop);
   }else{
    receivePreview(s,result);$('desk').scrollTop=0;
   }
@@ -437,5 +455,5 @@ $('refreshText').onclick=()=>syncText(true);
 syncLabel('正在同步 GitHub…');
 syncText();
 setInterval(()=>syncText(),30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncText()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshDraft();syncText()}});
 $('dialog').addEventListener('close',()=>syncText());

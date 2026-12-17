@@ -6,7 +6,6 @@ import io
 from pathlib import Path
 import secrets
 import tempfile
-import time
 import threading
 
 from PIL import Image
@@ -81,14 +80,18 @@ class Draft:
         notify(f'已整理 {len(self.photos)} 张图片，正在调用 {AGENTS[agent]}')
         if agent == 'workbuddy' and writer is None:
             self.code, self.reply = self.resources.enter_context(workbuddy.exchange(request, self.shape, sheets))
-            phrase = workbuddy.instruction(self.code, self.reply)
-            notify('正在 WorkBuddy 桌面版新建任务并确认发送，请保持桌面解锁…')
-            accepted = workbuddy.start(phrase)
-            self.started = time.monotonic()
-            self.accepted = accepted
-            return dict(key=self.key, desktop=dict(code=self.code, accepted=accepted))
+            notify('正在复制本次写稿指令并打开 WorkBuddy…')
+            return dict(key=self.key, desktop=self.copy_instruction())
         result = (writer or write)(folder, request, self.shape, sheets)
         return dict(key=self.key, **self._render(result, None))
+
+    def copy_instruction(self):
+        if not self.reply or self.version or self.saved:
+            raise Problem('这份稿件已经回传，请在原会话继续修改。')
+        if not (self.reply.parent / 'request.md').is_file():
+            raise Problem('本次写稿材料已失效，请重新生成。')
+        phrase = workbuddy.instruction(self.code, self.reply)
+        return dict(code=self.code, **workbuddy.start(phrase))
 
     def _render(self, result, digest):
         plan = prepare(self.data, result, self.photos, self.source, self.editions)
@@ -106,8 +109,6 @@ class Draft:
             if raw is None:
                 if self.version:
                     raise Problem('正在等待修改后的完整稿件，暂不能发布。')
-                if time.monotonic() - self.started > (600 if self.accepted else 90):
-                    raise Problem('尚未收到完整回稿，请检查 WorkBuddy 的登录、额度及文件权限。可继续等待或取消本次任务。')
                 return {}
             digest = sha256(raw).digest()
             if digest != self.digest:
@@ -176,6 +177,11 @@ class Workspace:
             return {}
         if action == 'refresh':
             return item.refresh(body.get('version'))
+        if action == 'recopy':
+            updated = item.refresh(body.get('version'))
+            if updated:
+                return updated
+            return dict(desktop=item.copy_instruction())
         if action == 'publish':
             result = item.publish(body.get('version'), notify)
             if item.saved:

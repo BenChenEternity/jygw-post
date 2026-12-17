@@ -23,7 +23,7 @@ def test_previews_and_links_use_the_project_config():
     assert '__SERVICE_TOKEN__' not in html
     assert soup.select_one('#send').text=='生成'
     assert soup.select_one('#publish[disabled]').text=='发布到秀米'
-    assert 'clipboard.writeText' not in html and '复制指令' not in html
+    assert '重新复制并打开 WorkBuddy' in html and 'Ctrl+V' in html
     assert 'guestRows' not in html
     assert [n['value'] for n in soup.select('input[name="agent"]')] == ['codex', 'workbuddy']
     assert soup.select_one('input[name="agent"][checked]')['value'] == 'codex'

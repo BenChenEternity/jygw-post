@@ -15,8 +15,8 @@ internal sealed class Studio : Form {
 
     [STAThread]
     static void Main(string[] args) {
-        if (args.Length==2 && args[0]=="--workbuddy") {
-            Environment.ExitCode = WorkBuddy.Start(args[1]);
+        if (args.Length==1 && args[0]=="--copy-workbuddy") {
+            Environment.ExitCode = WorkBuddy.CopyInstruction();
             return;
         }
         Application.EnableVisualStyles();

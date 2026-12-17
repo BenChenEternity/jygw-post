@@ -49,7 +49,7 @@ def dispatch(action,body,emit):
                 if not client.session_saved:
                     raise Problem('无法保存登录状态，请检查当前 Windows 用户权限。')
             return {'message':'登录成功，新稿将保存在这个秀米账号下。'}
-        if action in ('refresh','publish','discard'):
+        if action in ('refresh','publish','discard','recopy'):
             return workspace.action(action,body,emit)
         if action!='generate':
             raise Problem('未知操作。')
