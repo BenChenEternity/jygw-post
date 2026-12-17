@@ -66,7 +66,7 @@ def fake(root,task,shape,sheets):
 for mode in (Fake,Broken):
     log=[]
     def emit(text,**more):log.append((text,more))
-    try:server.stream_job(data,emit,writer=fake,client_factory=mode,credentials=lambda:None)
+    try:server.stream_job(data,emit,writer=fake,client_factory=mode)
     except author.Problem as exc:
         assert mode==Broken and '核验失败' in str(exc)
         assert log[-1][1]['saved'].endswith('/12345/cube/0')
@@ -150,7 +150,7 @@ def check_byline(key,enabled,missing,override=None):
             'credit':[{'heading':'文字','text':'本期作者'},{'heading':'编辑','text':'不应出现'}]}}
     log=[]
     server.stream_job(data,lambda msg,**event:log.append(event),writer=generate,client_factory=Fake,
-                      credentials=lambda:None,config=new)
+                      config=new)
     assert log[-1]['verified']
     plan=next(event['plan'] for event in log if 'plan' in event)
     assert '不应出现' not in str(plan)

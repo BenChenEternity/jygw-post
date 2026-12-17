@@ -7,8 +7,8 @@ BASE=Path(__file__).resolve().parent
 ROOT=BASE.parent
 sys.path.insert(0,str(ROOT))
 sys.path.insert(0,str(BASE))
-from xiumi_writer.config import credentials_path,load_credentials
-from xiumi_writer.browser import XiumiBrowser
+from xiumi_writer import session
+from xiumi_writer.browser import XiumiBrowser, AutomationError
 from author import Problem,selection,collect,contacts,write,schema,prompt,codex_path
 import workbuddy
 from workbuddy import write_workbuddy
@@ -56,7 +56,7 @@ def selected_agent(data):
     return agent
 
 
-def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=load_credentials,config=None):
+def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,config=None):
     agent=selected_agent(data)
     editions=(config or TEXTS.default)['templates']
     key,t,fields=selection(data,editions)
@@ -70,60 +70,64 @@ def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=l
         folder=Path(temp)
         source,photos=collect(data,folder)
         sheets=contacts(folder,photos)
-        notify(f'已整理 {len(photos)} 张图片，正在准备 {AGENTS[agent]} 写稿材料')
-        rules=(config or {}).get('rules','')
-        request=prompt(key,t,fields,source,photos,rules,desktop=agent=='workbuddy')
-        args=(folder,request,schema(fields,photos),sheets)
-        if writer is not None:
-            result=writer(*args)
-        elif agent=='workbuddy':
-            result=write_workbuddy(*args,notify=notify)
-        else:
-            result=write(*args)
-        plan=prepare(data,result,photos,source,editions)
-        if config and config.get('error'):
-            plan['notices'].insert(0,config['error']+'，本稿采用'+config['source']+'文案，请核对前言和署名。')
-        used={e['ref'] for e in plan['flow'] if e['kind']=='image' and e['ref'] not in fixed}
-        local_urls = {k:'https://img.xiumi.us/local-check/'+k for k in used}
-        preview = draft_preview(article(plan,local_urls), {**fixed,**local_urls})
-        from PIL import Image
-        import io
-        previews={}
-        for k in used:
-            with Image.open(photos[k]['path']) as im:
-                im.thumbnail((650,820))
-                buf=io.BytesIO();im.convert('RGB').save(buf,'JPEG',quality=85)
-                previews[k]='data:image/jpeg;base64,'+base64.b64encode(buf.getvalue()).decode('ascii')
-        notify('稿件已生成，正在准备秀米原生组件',plan=plan,previews=previews,layout=preview)
-        account=credentials()
-        client=client_factory(account,headless=True,timeout=90,log=lambda msg:notify(client.redact(msg)))
-        # Older workbenches expect a verified event after reopening the document.
-        on_save=data.get('completion')=='saved'
+        client=client_factory(headless=True,timeout=90,log=notify)
         try:
             with client:
-                if on_save:
+                # Never spend the user's writer quota if they cancel the sign-in dialog.
+                notify('正在确认秀米登录状态…')
+                client.login()
+                notify(f'已整理 {len(photos)} 张图片，正在准备 {AGENTS[agent]} 写稿材料')
+                rules=(config or {}).get('rules','')
+                request=prompt(key,t,fields,source,photos,rules,desktop=agent=='workbuddy')
+                args=(folder,request,schema(fields,photos),sheets)
+                if writer is not None:
+                    result=writer(*args)
+                elif agent=='workbuddy':
+                    result=write_workbuddy(*args,notify=notify)
+                else:
+                    result=write(*args)
+                plan=prepare(data,result,photos,source,editions)
+                if config and config.get('error'):
+                    plan['notices'].insert(0,config['error']+'，本稿采用'+config['source']+'文案，请核对前言和署名。')
+                used={e['ref'] for e in plan['flow'] if e['kind']=='image' and e['ref'] not in fixed}
+                local_urls = {k:'https://img.xiumi.us/local-check/'+k for k in used}
+                preview = draft_preview(article(plan,local_urls), {**fixed,**local_urls})
+                from PIL import Image
+                import io
+                previews={}
+                for k in used:
+                    with Image.open(photos[k]['path']) as im:
+                        im.thumbnail((650,820))
+                        buf=io.BytesIO();im.convert('RGB').save(buf,'JPEG',quality=85)
+                        previews[k]='data:image/jpeg;base64,'+base64.b64encode(buf.getvalue()).decode('ascii')
+                notify('稿件已生成，正在准备秀米原生组件',plan=plan,previews=previews,layout=preview)
+                if data.get('completion')=='saved':
                     link=save(plan,photos,notify,client,verify_content=False)
                     notify('已保存到秀米草稿',saved=link,created=True)
                     return
                 link=save(plan,photos,notify,client)
+        except Problem:
+            raise
+        except AutomationError as exc:
+            raise Problem(str(exc)) from None
         except (BrokenPipeError,ConnectionResetError):raise
         except Exception as exc:
             if client.stage=='重新打开核验':
                 raise Problem('秀米草稿已保存。重新打开时未能确认内容和样式，请打开已有稿件核对，无需重复生成。') from None
-            msg=client.redact(str(exc)) if isinstance(exc,(ValueError,RuntimeError)) else '请检查网络、登录状态或秀米编辑器版本。'
+            msg=str(exc) if isinstance(exc,(ValueError,RuntimeError)) and client.stage!='登录' else '请检查网络、登录状态或秀米编辑器版本。'
             raise Problem(client.stage+'未完成。'+msg[:450]) from None
         notify('已保存并核验秀米新稿',saved=link,verified=True)
 
 def http_info():
     return {'service':'jygw-studio','nativeLayouts':1,'codex':bool(codex_path()),'workbuddy':bool(workbuddy.desktop_path()),
             'workbuddyMode':'desktop-skill-v1','workbuddySkill':workbuddy.installed(),
-            'account':credentials_path().is_file()}
+            'xiumiLogin':'official-v1'}
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def cors(self):
         return (self.headers.get('Host')==ADDRESS and self.headers.get('Origin')==SITE
-                and self.path in ('/connect','/generate','/desktop/open','/desktop/cancel'))
+                and self.path in ('/connect','/generate','/desktop/open','/desktop/cancel','/xiumi/login','/xiumi/forget'))
     def end_headers(self):
         if self.cors():
             self.send_header('Access-Control-Allow-Origin',SITE)
@@ -170,7 +174,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(403)
             self.send(200,'application/json');self.wfile.write(b'{"ok":true}')
             return
-        if (self.path!='/generate' or self.headers.get('Host')!=ADDRESS
+        if (self.path not in ('/generate','/xiumi/login','/xiumi/forget') or self.headers.get('Host')!=ADDRESS
             or self.headers.get_content_type()!='application/json'
             or not authorize(self.headers.get('Origin'),self.headers.get('X-Local-Token'))):return self.send_error(403)
         try:size=int(self.headers.get('Content-Length','0'))
@@ -185,6 +189,21 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(90)
             data=json.loads(self.rfile.read(size))
             if not isinstance(data,dict):raise Problem('请检查提交的材料。')
+            if self.path=='/xiumi/forget':
+                if data != {'confirm':True}:
+                    raise Problem('请先确认清除本机登录。')
+                session.forget()
+                emit('已清除排版助手中的秀米登录状态。下次生成时将重新登录。',done=True)
+                return
+            if self.path=='/xiumi/login':
+                if data:
+                    raise Problem('登录时无需提交材料。')
+                with XiumiBrowser(headless=True,timeout=90,log=emit) as client:
+                    client.login(fresh=True)
+                    if not client.session_saved:
+                        raise Problem('本机未能保存新的登录状态，请检查当前 Windows 用户权限。')
+                emit('已登录秀米，下次生成将自动使用这个账号。',done=True)
+                return
             agent=selected_agent(data)
             if agent=='codex' and not codex_path():raise Problem('本机未找到 Codex，请检查安装环境。')
             if agent=='workbuddy':
@@ -192,17 +211,17 @@ class Handler(BaseHTTPRequestHandler):
                     raise Problem('请刷新网页后使用 WorkBuddy 桌面版。')
                 if not workbuddy.desktop_path():raise Problem('未检测到 WorkBuddy 桌面版。')
                 if not workbuddy.installed():raise Problem('请从网页下载写稿技能，在 WorkBuddy 的「添加技能」中上传 ZIP。')
-            if not credentials_path().is_file():raise Problem('请先运行「配置秀米账号.cmd」保存本机秀米账号。')
             emit('正在同步 GitHub 固定文案和署名')
             snapshot={**TEXTS.refresh(force=True)}
             emit('已选定本稿的固定文案版本',config=dict(snapshot))
             snapshot['rules']=data.get('rules','')
             stream_job(data,emit,config=snapshot)
         except (BrokenPipeError,ConnectionResetError):pass
-        except (ValueError,Problem) as exc:emit(str(exc)[:450],error=True)
+        except (ValueError,Problem,AutomationError) as exc:emit(str(exc)[:450],error=True)
         except Exception as exc:
             print('任务停止',type(exc).__name__,flush=True)
-            emit('未能完成任务。请检查文档格式、写稿工具和秀米账号设置。',error=True)
+            msg='未能更新秀米登录状态，请检查浏览器和本机权限。' if self.path.startswith('/xiumi/') else '未能完成任务。请检查材料、写稿工具和秀米登录状态。'
+            emit(msg,error=True)
         finally:
             self.server.last_use=time.monotonic()
             LOCK.release()

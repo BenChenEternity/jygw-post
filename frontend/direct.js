@@ -8,13 +8,17 @@ const draftLink=/^https:\/\/xiumi\.us\/studio\/v5#\/paper\/for\/[1-9]\d*\/cube\/
 const agents={codex:'Codex',workbuddy:'WorkBuddy 桌面版'};
 const desktopMode='desktop-skill-v1';
 
+function checkLoginSupport(info){
+ if(info.xiumiLogin!=='official-v1')throw Error('请在「使用说明」下载并更新排版助手，重启后即可使用秀米官方登录。');
+}
+
 function checkAgent(info,agent){
  if(!Object.hasOwn(agents,agent))throw Error('请选择 Codex 或 WorkBuddy。');
  if(agent==='workbuddy'&&info.workbuddyMode!==desktopMode)throw Error('本机排版程序版本较旧，无法使用桌面技能。请更新并重启本机工作台。');
  if(!info[agent])throw Error('本机未找到 '+agents[agent]+' 的写稿工具，请检查安装。');
  if(agent==='workbuddy'&&!info.workbuddySkill)throw Error('请点击「下载写稿技能」，在 WorkBuddy 里通过「添加技能 → 上传技能」导入 ZIP。');
  if(info.nativeLayouts!==1)throw Error('本机排版助手版本较旧，无法套用新版秀米组件。请从「使用说明」下载新版排版助手并重启。');
- if(!info.account)throw Error('请在排版助手目录中运行「配置秀米账号.cmd」，完成首次配置后再生成。');
+ checkLoginSupport(info);
 }
 
 function desktopPhrase({code,requestPath}){
@@ -51,10 +55,11 @@ function wake(){
 }
 
 async function connect(report,agent='codex'){
+ const validate=agent===null?checkLoginSupport:info=>checkAgent(info,agent);
  if(live){
   const response=await fetch('/status',{cache:'no-store'});
   if(!response.ok)throw Error('本机连接已过期，请刷新页面。');
-  checkAgent(await response.json(),agent);
+  validate(await response.json());
   return token;
  }
  if(location.origin!==publishedOrigin)return null;
@@ -68,26 +73,48 @@ async function connect(report,agent='codex'){
   }
  }
  if(!info)return null;
- checkAgent(info,agent);
+ validate(info);
  return info.ticket;
 }
 
-async function writeDraft(key,body,receive){
- // A failed or interrupted submission must never be retried automatically.
- const r=await fetch(loopback+'/generate',{method:'POST',credentials:'omit',redirect:'error',
+async function* requestEvents(path,key,body){
+ // Never retry an interrupted submission automatically.
+ const r=await fetch(loopback+path,{method:'POST',credentials:'omit',redirect:'error',
    referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json','X-Local-Token':key},
    body:JSON.stringify(body)});
- if(!r.ok)throw Error(r.status===403?'本次连接已过期，请重新连接。':'本机排版程序拒绝了请求，请检查材料大小。');
+ if(!r.ok)throw Error(r.status===403?'本次连接已过期，请重新连接。':'本机排版程序拒绝了请求，请检查当前版本及材料大小。');
  const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();
- let pending='',saved='',finished=false;
- for(;;){
-  const {value,done}=await reader.read();
-  const chunks=(pending+(value||'')).split('\n');
-  pending=done?'':chunks.pop();
-  for(const line of chunks){
-   if(!line.trim())continue;
-   const event=JSON.parse(line);
-   if(event.heartbeat)continue;
+ let pending='';
+ try{
+  for(;;){
+   const {value,done}=await reader.read();
+   const chunks=(pending+(value||'')).split('\n');
+   pending=done?'':chunks.pop();
+   for(const line of chunks){
+    if(!line.trim())continue;
+    const event=JSON.parse(line);
+    if(!event.heartbeat)yield event;
+   }
+   if(done)break;
+  }
+ }finally{reader.cancel().catch(()=>{})}
+}
+
+async function xiumiAction(action,report){
+ if(!['login','forget'].includes(action))throw Error('无效操作。');
+ const key=await connect(report,null);
+ if(!key)throw Error('未连接本机排版助手，请先启动工作台。');
+ const body=action==='forget'?{confirm:true}:{};
+ for await(const event of requestEvents('/xiumi/'+action,key,body)){
+  report(event.message);
+  if(event.done||event.error)return;
+ }
+ throw Error('登录操作中断，请重新连接排版助手。');
+}
+
+async function writeDraft(key,body,receive){
+ let saved='',finished=false;
+ for await(const event of requestEvents('/generate',key,body)){
    if(event.desktop&&(body.agent!=='workbuddy'||!/^[0-9A-F]{8}$/.test(event.desktop.code)||
       !/^[-_a-zA-Z0-9]{40,64}$/.test(event.desktop.key)))throw Error('桌面任务标识无效，已停止。');
    if(event.saved){
@@ -97,10 +124,8 @@ async function writeDraft(key,body,receive){
    if((event.created||event.verified)&&!saved)throw Error('未收到新稿链接，请在「我的秀米」核对。');
    if(event.error&&saved)event.message='秀米草稿已保存，请打开已有稿件核对内容和排版，无需重复生成。';
    receive(event);
-   if(event.created){reader.cancel().catch(()=>{});return}
+   if(event.created)return;
    if(event.error||event.verified)finished=true;
-  }
-  if(done)break;
  }
  if(!finished)throw Error('连接提前结束，请先到「我的秀米」核对是否已保存。');
 }

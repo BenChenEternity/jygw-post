@@ -1,4 +1,3 @@
-from dataclasses import dataclass, field
 from pathlib import Path
 import ctypes
 import json
@@ -8,13 +7,6 @@ import sys
 from urllib.parse import urlsplit
 
 
-@dataclass(frozen=True)
-class Credentials:
-    username: str = field(repr=False)
-    password: str = field(repr=False)
-
-
-_MAGIC = b'XIUMI-DPAPI-v1\n'
 _PORTABLE_FIELDS = {'template_url': '推文模板链接', 'job_template_url': '就业资讯模板链接'}
 _CONFIG_APP = 'JYGWPost'
 _CONFIG_VERSION = 1
@@ -25,6 +17,10 @@ def credentials_path() -> Path:
     """Keep app settings in the current Windows user's application data."""
     base = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
     return base / 'JYGWPost' / 'credentials.dat'
+
+
+def session_path() -> Path:
+    return credentials_path().with_name('xiumi-session.dat')
 
 
 def settings_path() -> Path:
@@ -74,7 +70,7 @@ def _portable_values(data: dict) -> dict:
 def export_settings(path: str | Path, current_values: dict | None = None) -> Path:
     """Write a portable, versioned JSON containing explicitly migratable fields."""
     path = Path(path)
-    if path.resolve() in (settings_path().resolve(), credentials_path().resolve()):
+    if path.resolve() in (settings_path().resolve(), credentials_path().resolve(), session_path().resolve()):
         raise ValueError('请选择其他导出位置，不能覆盖软件自身的设置文件。')
     values = current_values if current_values is not None else _read_settings()
     # Include blank values as well: importing a full export can clear an old URL.
@@ -174,7 +170,7 @@ def save_job_filter_keywords(values: list[str]) -> list[str]:
 
 def _protect(data: bytes, *, decrypt: bool = False) -> bytes:
     if sys.platform != 'win32':
-        raise RuntimeError('账号持久化需要 Windows 数据保护服务。')
+        raise RuntimeError('保存登录状态需要 Windows 数据保护服务。')
 
     class DataBlob(ctypes.Structure):
         _fields_ = [('size', ctypes.c_ulong), ('data', ctypes.POINTER(ctypes.c_byte))]
@@ -188,9 +184,9 @@ def _protect(data: bytes, *, decrypt: bool = False) -> bytes:
                           ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong,
                           ctypes.POINTER(DataBlob)])
     function.restype = ctypes.c_int
-    # UI is forbidden so an unattended publish never waits on a system dialog.
+    # UI is forbidden so a background draft never waits on a system dialog.
     if not function(ctypes.byref(source), None, None, None, None, 0x1, ctypes.byref(result)):
-        raise OSError('Windows 无法读取或保存秀米账号，请检查当前用户权限。')
+        raise OSError('Windows 无法读取或保存秀米登录状态，请检查当前用户权限。')
     try:
         return ctypes.string_at(result.data, result.size)
     finally:
@@ -198,36 +194,6 @@ def _protect(data: bytes, *, decrypt: bool = False) -> bytes:
         local_free.argtypes = [ctypes.c_void_p]
         local_free.restype = ctypes.c_void_p
         local_free(ctypes.cast(result.data, ctypes.c_void_p))
-
-
-def save_credentials(credentials: Credentials, path: str | Path | None = None) -> Path:
-    if not credentials.username.strip() or not credentials.password:
-        raise ValueError('请填写完整的秀米账号和密码。')
-    destination = Path(path) if path is not None else credentials_path()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps({'username': credentials.username.strip(), 'password': credentials.password},
-                         ensure_ascii=False).encode('utf-8')
-    temporary = destination.with_name(destination.name + '.tmp')
-    temporary.write_bytes(_MAGIC + _protect(payload))
-    temporary.replace(destination)
-    return destination
-
-
-def load_credentials(path: str | Path | None = None) -> Credentials:
-    path = Path(path) if path is not None else credentials_path()
-    if not path.is_file():
-        raise ValueError('尚未保存秀米账号，请先运行「配置秀米账号.cmd」。')
-    raw = path.read_bytes()
-    if not raw.startswith(_MAGIC):
-        raise ValueError('账号设置必须是本机加密格式，请运行「配置秀米账号.cmd」重新保存。')
-    try:
-        data = json.loads(_protect(raw[len(_MAGIC):], decrypt=True).decode('utf-8'))
-        username, password = data['username'], data['password']
-        if not isinstance(username, str) or not isinstance(password, str) or not username.strip() or not password:
-            raise ValueError
-        return Credentials(username, password)
-    except (OSError, ValueError, KeyError, TypeError, UnicodeError):
-        raise ValueError('无法读取保存的秀米账号，请在设置中重新填写。') from None
 
 
 def parse_template_url(url: str) -> tuple[int, int]:

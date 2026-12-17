@@ -4,11 +4,13 @@ from copy import deepcopy
 from pathlib import Path
 import hashlib
 import platform
+import time
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright, Error as PlaywrightError, TimeoutError as PlaywrightTimeout
 
-from .config import Credentials, parse_template_url
+from .config import parse_template_url
+from . import session
 from .uploads import plan_uploads
 
 
@@ -21,9 +23,8 @@ class AutomationError(RuntimeError):
 
 
 class XiumiBrowser:
-    def __init__(self, credentials: Credentials, *, headless=False, channel='auto',
+    def __init__(self, *, headless=False, channel='auto',
                  timeout=90, log=print):
-        self.credentials = credentials
         self.headless = headless
         self.channel = channel
         self.timeout_ms = int(timeout * 1000)
@@ -31,40 +32,21 @@ class XiumiBrowser:
         self.pw = self.browser = self.context = self.page = None
         self.saved_url = None
         self._logged_in = False
+        self.session_saved = False
         self.failure_state = None
         self.stage = '启动浏览器'
 
-    def redact(self, message):
-        for value in (self.credentials.password, self.credentials.username):
-            if value:
-                message = message.replace(value, '[已隐藏]')
-        return message
-
     def __enter__(self):
         self.pw = sync_playwright().start()
-        candidates = (['msedge', 'chrome', None] if platform.system() == 'Windows' else [None])
-        if self.channel != 'auto':
-            candidates = [None if self.channel == 'chromium' else self.channel]
-        for channel in candidates:
-            try:
-                self.browser = self.pw.chromium.launch(channel=channel, headless=self.headless)
-                break
-            except PlaywrightError:
-                continue
-        if self.browser is None:
-            self.pw.stop()
-            raise AutomationError('无法启动浏览器。请安装 Edge/Chrome，或运行 python -m playwright install chromium。')
-        # Xiumi checks browser-family tokens; Edge headless otherwise advertises HeadlessChrome.
-        version = self.browser.version
-        user_agent = (f'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-                      f'(KHTML, like Gecko) Chrome/{version} Safari/537.36'
-                      + (f' Edg/{version}' if channel == 'msedge' else '')) if platform.system() == 'Windows' else None
-        self.context = self.browser.new_context(
-            viewport={'width': 1440, 'height': 1000}, locale='zh-CN',
-            device_scale_factor=1, **({'user_agent': user_agent} if user_agent else {}))
-        self.context.set_default_timeout(self.timeout_ms)
-        self.page = self.context.new_page()
         return self
+
+    def _close_browser(self):
+        if self.browser:
+            try:
+                self.browser.close()
+            except PlaywrightError:
+                pass
+        self.browser = self.context = self.page = None
 
     def __exit__(self, exc_type, exc, tb):
         if exc is not None and self.page and self.stage != '登录':
@@ -79,10 +61,7 @@ class XiumiBrowser:
                 }''')
             except PlaywrightError:
                 self.failure_state = {'url': self.page.url}
-        if self.context:
-            self.context.close()
-        if self.browser:
-            self.browser.close()
+        self._close_browser()
         if self.pw:
             self.pw.stop()
 
@@ -125,39 +104,152 @@ class XiumiBrowser:
         }''', arg=show_id, timeout=self.timeout_ms)
         self._service("return injector.get('tower').showDataReady(() => true);")
 
-    def login(self):
+    def _start_editor(self, cookies, *, visible):
+        """Only launch a private context owned by this workbench, never the user's profile."""
+        self._close_browser()
+        self._logged_in = False
+        self.stage = '启动浏览器'
+        candidates = ['msedge', 'chrome', None] if platform.system() == 'Windows' else [None]
+        if self.channel != 'auto':
+            candidates = [None if self.channel == 'chromium' else self.channel]
+        for channel in candidates:
+            try:
+                self.browser = self.pw.chromium.launch(channel=channel, headless=not visible)
+                break
+            except PlaywrightError:
+                continue
+        if self.browser is None:
+            raise AutomationError('无法启动浏览器。请安装 Edge 或 Chrome。')
         self.stage = '登录'
+        version = self.browser.version
+        user_agent = (f'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                      f'(KHTML, like Gecko) Chrome/{version} Safari/537.36'
+                      + (f' Edg/{version}' if channel == 'msedge' else '')) if platform.system() == 'Windows' else None
+        self.context = self.browser.new_context(
+            viewport={'width': 1280, 'height': 800} if visible else {'width': 1440, 'height': 1000},
+            locale='zh-CN', device_scale_factor=1, accept_downloads=False,
+            **({'user_agent': user_agent} if user_agent else {}))
+        if cookies:
+            self.context.add_cookies(cookies)
+        self.context.set_default_timeout(self.timeout_ms)
+        self.page = self.context.new_page()
         self._go(EDITOR)
-        self._service("return injector.get('tower').towerReady(() => true);")
-        if self._service("return injector.get('authManager').isUserReady();"):
-            self._logged_in = True
-            return
-        with self.page.expect_popup(timeout=self.timeout_ms) as popup:
-            self.page.get_by_text('登录', exact=True).click()
+        self._check_editor()
+
+    def _check_editor(self):
+        url = urlsplit(self.page.url)
+        if url.scheme != 'https' or url.netloc != 'xiumi.us' or not url.path.startswith('/studio/'):
+            raise AutomationError('秀米编辑器已离开官方页面，请关闭窗口并重新登录。')
+
+    def _ready(self, *, refresh=False):
+        self._check_editor()
+        if refresh:
+            return self._service('''
+                const auth = injector.get('authManager');
+                return auth.loadUser().then(() => auth.isUserReady(), error => {
+                    if (error?.status === 401 || error?.status === 403) return false;
+                    throw new Error('秀米暂时无法检查登录状态');
+                });
+            ''') is True
+        return self._service("return injector.get('authManager').isUserReady();") is True
+
+    def _cookies(self):
+        return session.editor_cookies(self.context.cookies([
+            'https://xiumi.us/', 'https://xiumi.us/auth/me', 'https://xiumi.us/studio/v5'
+        ]))
+
+    def _interactive_login(self):
+        # The popup, its sign-in choices, agreements and any verification belong to Xiumi.
+        with self.page.expect_popup(timeout=20000) as popup:
+            self.page.get_by_text('登录', exact=True).click(timeout=20000)
         login = popup.value
-        try:
-            login.wait_for_url('https://xiumi.us/auth**', timeout=self.timeout_ms)
-            if urlsplit(login.url).hostname != 'xiumi.us':
-                raise AutomationError('登录页域名异常，已停止填写账号。')
-            login.get_by_placeholder('请输入邮箱或手机号码').fill(self.credentials.username)
-            login.get_by_placeholder('请输入密码', exact=True).fill(self.credentials.password)
-            login.locator('input[type=checkbox]').check()
-            login.get_by_role('button', name='登录', exact=True).click()
-            self.page.wait_for_function(
-                f"() => {INJECTOR}.get('authManager').isUserReady()", timeout=self.timeout_ms)
-        except PlaywrightError:
-            # Do not log Playwright's fill call arguments, HTML or password fields.
-            text = ''
-            if not login.is_closed():
+        login.wait_for_url('https://xiumi.us/auth**', wait_until='commit', timeout=20000)
+        target = urlsplit(login.url)
+        if target.scheme != 'https' or target.netloc != 'xiumi.us' or not target.path.startswith('/auth'):
+            raise AutomationError('未打开秀米官方登录页，已停止。')
+        login.bring_to_front()
+        self.log('请在弹出的秀米官方窗口扫码或登录。登录成功后自动继续，关闭登录窗口可取消。')
+        start = time.monotonic()
+        next_refresh = start + 8
+        next_notice = start + 20
+        closed_at = None
+        while time.monotonic() - start < 300:
+            if self.page.is_closed():
+                raise AutomationError('秀米登录窗口已关闭，本次操作已取消。')
+            now = time.monotonic()
+            if self._ready():
+                return
+            if login.is_closed() and closed_at is None:
+                # OAuth can close the popup before the editor receives the success message.
+                closed_at = now
+            if now >= next_refresh or (closed_at is not None and now - closed_at >= 2):
                 try:
-                    text = login.locator('body').inner_text(timeout=3000)
+                    if self._ready(refresh=True):
+                        return
                 except PlaywrightError:
-                    pass
-            details = self.redact(text).strip()[:700]
-            raise AutomationError('登录未完成。请检查账号密码；若秀米要求验证码或二次验证，纯脚本无法自动完成该验证。'
-                                  + (f' 页面提示：{details}' if details else '')) from None
-        self.log('登录成功。')
-        self._logged_in = True
+                    # While the user scans, an anonymous refresh may reject. Keep the popup open.
+                    if closed_at is not None:
+                        raise AutomationError('未完成秀米登录。请重新打开官方登录窗口。') from None
+                if closed_at is not None:
+                    raise AutomationError('已取消秀米登录。需要时请重新点击生成。')
+                next_refresh = now + 8
+            if now >= next_notice:
+                self.log('正在等待秀米官方登录，请在弹出的窗口中完成扫码或登录。')
+                next_notice = now + 20
+            self.page.wait_for_timeout(500)
+        raise AutomationError('等待秀米登录超过 5 分钟，已停止。请重新点击生成。')
+
+    def login(self, *, fresh=False):
+        """Validate a saved session in the editor. A missing or expired session opens official UI."""
+        self.stage = '登录'
+        try:
+            if self._logged_in and not fresh:
+                # Writing can take minutes. Recheck before the first upload, never retry a save.
+                if self._ready(refresh=True):
+                    self._remember()
+                    return
+                self._logged_in = False
+            elif not fresh:
+                cached = session.load()
+                if cached:
+                    self.log('正在检查本机秀米登录状态…')
+                    self._start_editor(cached, visible=not self.headless)
+                    if self._ready():
+                        self._logged_in = True
+                        self._remember()
+                        self.log('已复用本机秀米登录。')
+                        return
+            self.log('正在打开秀米官方登录页…')
+            self._start_editor([], visible=True)
+            if not self._ready():
+                self._interactive_login()
+            if self.headless:
+                # Confirm the login works in a new context before replacing the previous session.
+                cookies = self._cookies()
+                if not cookies:
+                    raise AutomationError('秀米未返回可复用的登录状态，请允许秀米使用 Cookie 后重试。')
+                self._start_editor(cookies, visible=False)
+                if not self._ready():
+                    raise AutomationError('秀米未确认新的登录状态，请在官方页面重新登录。')
+            self._logged_in = True
+            self._remember()
+            self.log('秀米登录成功。' if self.session_saved else '本次秀米登录成功，未在本机保存。')
+        except PlaywrightError:
+            if not self.browser or not self.browser.is_connected() or (self.page and self.page.is_closed()):
+                raise AutomationError('登录窗口已关闭，本次操作已取消。') from None
+            # Auth redirects can contain sensitive values. Never forward popup text or browser traces.
+            raise AutomationError('秀米登录页未能完成加载。请检查网络，重新打开官方登录窗口。') from None
+
+    def _remember(self):
+        self.session_saved = False
+        try:
+            if session.remember(self._cookies()):
+                self.session_saved = True
+                return
+        except (OSError, ValueError, RuntimeError, PlaywrightError):
+            pass
+        self.log('本次秀米登录有效，但未能保存到本机。下次使用需要重新登录。')
+
 
     def load_template(self, url):
         self.stage = '读取模板'

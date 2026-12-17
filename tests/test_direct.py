@@ -18,9 +18,7 @@ import register_link
 @pytest.fixture
 def service(monkeypatch, tmp_path):
     monkeypatch.setattr(server, 'codex_path', lambda: 'test')
-    account = tmp_path / 'test-account'
-    account.touch()
-    monkeypatch.setattr(server, 'credentials_path', lambda: account)
+    monkeypatch.setattr(server.session, 'session_path', lambda: tmp_path / 'isolated-session.dat')
     monkeypatch.setattr(server.TEXTS, 'refresh', lambda **kw: server.TEXTS.default)
     monkeypatch.setattr(server, 'TICKETS', {})
     jobs = []
@@ -39,7 +37,7 @@ def service(monkeypatch, tmp_path):
             connection.request(method, path, headers={
                 'Host': server.ADDRESS, 'Origin': origin, 'X-Jygw-Client': 'direct-v1',
                 'Content-Type': 'application/json', **headers
-            }, body=json.dumps(data or {'notes': '测试', 'rules': '测试规则'}) if method == 'POST' else None)
+            }, body=json.dumps(data if data is not None else {'notes': '测试', 'rules': '测试规则'}) if method == 'POST' else None)
             r = connection.getresponse()
             data = r.read()
             connection.close()
@@ -62,6 +60,7 @@ def test_only_official_origin_gets_one_time_write(service):
     assert 'Access-Control-Allow-Origin' not in send('/')[1]
     assert 'Access-Control-Allow-Origin' not in send('/fixed')[1]
     status, headers, raw = send('/connect')
+    assert json.loads(raw)['xiumiLogin']=='official-v1' and 'account' not in json.loads(raw)
     ticket = json.loads(raw)['ticket']
     assert status == 200 and headers['Access-Control-Allow-Origin'] == server.SITE
     assert ticket != server.TOKEN
@@ -83,7 +82,8 @@ def test_only_official_origin_gets_one_time_write(service):
 def test_preflight_and_busy_guard(service):
     send, jobs = service
     for path, method in [('/connect', 'GET'), ('/generate', 'POST'),
-                         ('/desktop/open', 'POST'), ('/desktop/cancel', 'POST')]:
+                         ('/desktop/open', 'POST'), ('/desktop/cancel', 'POST'),
+                         ('/xiumi/login', 'POST'), ('/xiumi/forget', 'POST')]:
         request = {'Access-Control-Request-Method': method, 'Access-Control-Request-Private-Network': 'true'}
         status, headers, _ = send(path, 'OPTIONS', **request)
         assert status == 204 and headers['Access-Control-Allow-Origin'] == server.SITE
@@ -130,3 +130,36 @@ def test_web_action_and_fixed_startup_command(monkeypatch, tmp_path):
     assert 'pythonw.exe' in cmd and '--on-demand' in cmd and '%' not in cmd
     if shutil.which('node'):
         subprocess.run(['node', str(ROOT / 'tests/direct.cjs'), '--stdin'], input=html.encode('utf-8'), check=True)
+
+
+def test_official_login_endpoints_are_local_and_one_shot(service,monkeypatch):
+    send,jobs=service
+    calls=[]
+    class Simulated:
+        session_saved=True
+        def __init__(self,*,log,**kw):self.log=log
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def login(self,*,fresh):
+            calls.append(fresh)
+            self.log('请在官方页面登录')
+    monkeypatch.setattr(server,'XiumiBrowser',Simulated)
+    monkeypatch.setattr(server,'codex_path',lambda:None)
+    path=server.session.session_path()
+    path.write_bytes(b'private-test-only')
+    for endpoint in ('/xiumi/login','/xiumi/forget'):
+        assert send(endpoint,'POST',data={})[0]==403
+        assert send(endpoint,'POST',origin='null',data={},**{'X-Local-Token':server.issue_ticket()})[0]==403
+        with server.LOCK:
+            assert json.loads(send(endpoint,'POST',data={},**{'X-Local-Token':server.issue_ticket()})[2])['error']
+    def post(endpoint,data):
+        h={'X-Local-Token':server.issue_ticket()}
+        status,_,raw=send(endpoint,'POST',data=data,**h)
+        assert status==200 and b'private-test-only' not in raw
+        assert send(endpoint,'POST',data=data,**h)[0]==403
+        return json.loads(raw.splitlines()[-1])
+    assert post('/xiumi/login',{'password':'not-allowed'})['error'] and not calls
+    assert post('/xiumi/login',{})['done'] and calls==[True]
+    assert post('/xiumi/forget',{})['error'] and path.is_file()
+    assert post('/xiumi/forget',{'confirm':True})['done'] and not path.exists()
+    assert not jobs

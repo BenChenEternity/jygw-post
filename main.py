@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import webbrowser
 
-from xiumi_writer.config import load_credentials, parse_template_url
+from xiumi_writer.config import parse_template_url
 from xiumi_writer.document import parse_docx
 from xiumi_writer.template import analyze_template, build_article
 from xiumi_writer.verification import verify_saved
@@ -42,7 +42,6 @@ def main():
         sys.stderr.reconfigure(encoding='utf-8', line_buffering=True)
     args = arguments()
     output = None
-    credentials = None
     browser = None
     try:
         path = (args.docx or input('请输入 docx 路径：')).strip().strip('\"').strip("'")
@@ -68,9 +67,8 @@ def main():
             return 0
         template_url = (args.template or input('请输入秀米模板推文链接：')).strip()
         source_id, _ = parse_template_url(template_url)
-        credentials = load_credentials()
         from xiumi_writer.browser import XiumiBrowser
-        browser = XiumiBrowser(credentials, headless=args.headless, channel=args.browser, timeout=args.timeout)
+        browser = XiumiBrowser(headless=args.headless, channel=args.browser, timeout=args.timeout)
         with browser:
             print('正在登录秀米……')
             browser.login()
@@ -122,9 +120,6 @@ def main():
         return 130
     except Exception as exc:
         message = str(exc) or f'{type(exc).__name__}：操作未完成'
-        if credentials:
-            for secret in (credentials.password, credentials.username):
-                message = message.replace(secret, '[已隐藏]')
         failure = {'verified': False, 'stage': browser.stage if browser else '输入或解析',
                    'error': message, 'saved_url': browser.saved_url if browser else None,
                    'diagnostics': browser.failure_state if browser else None}

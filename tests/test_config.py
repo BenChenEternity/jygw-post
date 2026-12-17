@@ -3,43 +3,7 @@ import json
 
 import pytest
 
-from xiumi_writer.config import Credentials, load_credentials, parse_template_url, save_credentials
-
-
-def test_credentials_do_not_show_secrets_in_repr():
-    credentials = Credentials('user@example.com', ' pass word ')
-    assert 'user@example.com' not in repr(credentials)
-    assert 'pass word' not in repr(credentials)
-
-
-@pytest.mark.skipif(sys.platform != 'win32', reason='Windows DPAPI required')
-def test_encrypted_credentials_round_trip(tmp_path):
-    path = tmp_path / 'account.dat'
-    original = Credentials('user@example.com', ' pass word ')
-    save_credentials(original, path)
-    assert path.read_bytes().startswith(b'XIUMI-DPAPI-v1\n')
-    assert original.password.encode() not in path.read_bytes()
-    assert load_credentials(path) == original
-
-
-@pytest.mark.parametrize('value', [b'', b'name\n', b'name\npassword',
-                                 '\ufeff账号\n密码'.encode('utf-8'), '账号\n密码'.encode('gb18030')])
-def test_plaintext_credentials_are_never_accepted(tmp_path, value):
-    p = tmp_path / 'legacy.txt'
-    p.write_bytes(value)
-    with pytest.raises(ValueError, match='本机加密格式'):
-        load_credentials(p)
-
-
-@pytest.mark.skipif(sys.platform != 'win32', reason='Windows DPAPI required')
-def test_default_account_uses_local_encrypted_settings(tmp_path, monkeypatch):
-    from xiumi_writer import config
-    monkeypatch.setattr(config, 'credentials_path', lambda: tmp_path / 'credentials.dat')
-    with pytest.raises(ValueError, match='配置秀米账号'):
-        load_credentials()
-    expected = Credentials('user@example.com', ' encrypted password ')
-    save_credentials(expected)
-    assert load_credentials() == expected
+from xiumi_writer.config import parse_template_url
 
 
 def test_template_url_accepts_exact_xiumi_editor():
@@ -170,7 +134,8 @@ def test_export_cannot_overwrite_software_storage(tmp_path, monkeypatch):
     monkeypatch.setattr(config, 'credentials_path', lambda: tmp_path / 'credentials.dat')
     config.save_template_url(ARTICLE)
     config.credentials_path().write_bytes(b'encrypted-account')
-    for destination in (config.settings_path(), config.credentials_path()):
+    config.session_path().write_bytes(b'encrypted-session')
+    for destination in (config.settings_path(), config.credentials_path(), config.session_path()):
         before = destination.read_bytes()
         with pytest.raises(ValueError):
             config.export_settings(destination)

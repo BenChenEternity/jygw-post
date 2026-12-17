@@ -156,7 +156,7 @@ def article(plan,urls):
 def save(plan,photos,notify,client,*,verify_content=True):
     selected=list(dict.fromkeys(i['ref'] for i in plan['flow'] if i['kind']=='image' and i['ref'] not in fixed))
     doc={'blocks':[deepcopy(photos[k]) for k in selected]}
-    notify('正在登录秀米并核对图库容量')
+    notify('正在检查秀米会话和图库容量')
     client.login()
     mapping=client.upload_images(doc)
     links={k:mapping[b['path']] for k,b in zip(selected,doc['blocks'])}

@@ -7,16 +7,16 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_FILE = 'workbuddy/jygw-draft/SKILL.md'
 RUNTIME = (
-    '首次配置.cmd', '启动工作台.cmd', '配置秀米账号.cmd', '启用网页唤起.cmd',
+    '首次配置.cmd', '启动工作台.cmd', '启用网页唤起.cmd',
     '安装力工写稿技能.cmd', 'run.bat', 'requirements.txt', SKILL_FILE,
     'config/fixed-text.json', 'config/writing-rules.md',
     'frontend/index.html', 'frontend/style.css', 'frontend/transfer.js',
     'frontend/direct.js', 'frontend/app.js',
     'web/author.py', 'web/catalog.json', 'web/emphasis.py', 'web/images.json',
     'web/install_workbuddy.py', 'web/layouts.json', 'web/layouts.py', 'web/preview.py', 'web/native.json', 'web/native.py',
-    'web/register_link.py', 'web/render.py', 'web/server.py', 'web/setup_account.py',
+    'web/register_link.py', 'web/render.py', 'web/server.py',
     'web/shared_text.py', 'web/workbuddy.py', 'web/downloads.py',
-    'xiumi_writer/__init__.py', 'xiumi_writer/browser.py', 'xiumi_writer/config.py',
+    'xiumi_writer/__init__.py', 'xiumi_writer/browser.py', 'xiumi_writer/session.py', 'xiumi_writer/config.py',
     'xiumi_writer/document.py', 'xiumi_writer/jobs.py', 'xiumi_writer/jobs_template.py',
     'xiumi_writer/link_check.py', 'xiumi_writer/template.py', 'xiumi_writer/uploads.py',
     'xiumi_writer/verification.py',

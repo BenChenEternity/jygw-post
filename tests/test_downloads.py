@@ -45,9 +45,13 @@ def test_assistant_runs_from_its_own_archive(tmp_path):
     with ZipFile(ROOT / 'docs/jygw-windows.zip') as z:
         assert z.testzip() is None
         assert 'jygw-windows/首次配置.cmd' in z.namelist()
+        assert 'jygw-windows/配置秀米账号.cmd' not in z.namelist()
+        assert 'jygw-windows/web/setup_account.py' not in z.namelist()
+        assert b'setup_account' not in z.read('jygw-windows/首次配置.cmd')
+        assert not any(p.endswith('.dat') or 'storage_state' in p for p in z.namelist())
         assert not any(set(Path(p).parts) & {'.git', '.local', 'output', 'docs', 'tests', '.venv'} for p in z.namelist())
         z.extractall(tmp_path)
     subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', '-c',
-                    "import sys;sys.path.insert(0,'web');import server, workbuddy, setup_account, register_link;"
+                    "import sys;sys.path.insert(0,'web');import server, workbuddy, register_link;from xiumi_writer import session;"
                     "assert b'jygw-draft.zip' in server.PAGE and workbuddy.SOURCE.is_file()"],
                    cwd=tmp_path / 'jygw-windows', check=True)

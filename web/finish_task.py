@@ -111,7 +111,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', type=Path)
     parser.add_argument('result', type=Path)
-    parser.add_argument('--save', action='store_true', help='在本机配置的秀米账号中新建一份草稿')
+    parser.add_argument('--save', action='store_true', help='使用秀米官方登录新建一份草稿')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='jygw_task_') as folder:
         try:
@@ -127,8 +127,7 @@ def main():
             print('已完成本地检查，未连接秀米。')
             return
         from xiumi_writer.browser import XiumiBrowser
-        from xiumi_writer.config import load_credentials
-        client = XiumiBrowser(load_credentials(), headless=True, timeout=90, log=lambda msg: None)
+        client = XiumiBrowser(headless=True, timeout=90)
         try:
             with client:
                 link = save(plan, photos, lambda message, **info: print(message, info.get('saved', '')), client)

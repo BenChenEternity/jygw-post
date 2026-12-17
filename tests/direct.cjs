@@ -14,7 +14,7 @@ const env={live:false,location:{origin:site},AbortSignal,TextDecoderStream,setTi
   assert.equal(options.credentials,'omit');
   if(url===local+'/connect'){
    if(!connections++)throw Error('local program is cold');
-   return Response.json({service:'jygw-studio',nativeLayouts:1,codex:true,account:true,ticket});
+   return Response.json({service:'jygw-studio',nativeLayouts:1,xiumiLogin:'official-v1',codex:true,account:false,ticket});
   }
   assert.equal(url,local+'/generate');
   assert.equal(options.headers['X-Local-Token'],ticket);
@@ -22,7 +22,7 @@ const env={live:false,location:{origin:site},AbortSignal,TextDecoderStream,setTi
   posts++;
   return new Response(events.map(e=>JSON.stringify(e)).join('\n'));
  }};
-const api=vm.runInNewContext(code+';({connect,writeDraft,checkAgent,desktopAction,desktopPhrase})',env);
+const api=vm.runInNewContext(code+';({connect,writeDraft,checkAgent,desktopAction,desktopPhrase,xiumiAction})',env);
 function testSelection(){
  // Run the rendered page offline, with only the DOM operations used during file selection.
  const html=fs.readFileSync(process.argv.includes('--stdin')?0:__dirname+'/../docs/index.html','utf8');
@@ -39,6 +39,8 @@ function testSelection(){
                        documentElement:{style:{setProperty(){}}}},
              location:{origin:site},window:{},setTimeout(){},clearTimeout(){},setInterval(){}};
  const choose=vm.runInNewContext(html.split('<script>')[1].split('</script>')[0]+';chooseAgent',page);
+ assert.doesNotMatch(html,/配置秀米账号\.cmd/);
+ assert.match(html,/登录或切换账号/);
  assert.match(fields.modules.innerHTML,/data-jump="credit"/);
  assert.doesNotMatch(fields.modules.innerHTML,/data-toggle="credit"/);
  assert.match(fields.paper.innerHTML,/文字  \|  \u3000\u3000/);
@@ -73,15 +75,17 @@ function testSelection(){
 }
 async function test(){
  testSelection();
- const ready={nativeLayouts:1,codex:false,workbuddy:true,workbuddyMode:'desktop-skill-v1',workbuddySkill:true,account:true};
+ const ready={nativeLayouts:1,xiumiLogin:'official-v1',codex:false,workbuddy:true,workbuddyMode:'desktop-skill-v1',workbuddySkill:true,account:false};
  api.checkAgent(ready,'workbuddy');
- assert.throws(()=>api.checkAgent({account:true,codex:true},'codex'),/新版秀米组件/);
- assert.throws(()=>api.checkAgent({workbuddy:true,account:true},'workbuddy'),/版本较旧/);
+ api.checkAgent({nativeLayouts:1,xiumiLogin:'official-v1',codex:true},'codex');
+ assert.throws(()=>api.checkAgent({nativeLayouts:1,codex:true},'codex'),/秀米官方登录/);
+ assert.throws(()=>api.checkAgent({account:false,codex:true},'codex'),/新版秀米组件/);
+ assert.throws(()=>api.checkAgent({workbuddy:true,account:false},'workbuddy'),/版本较旧/);
  assert.throws(()=>api.checkAgent({...ready,workbuddySkill:false},'workbuddy'),/下载写稿技能/);
- assert.throws(()=>api.checkAgent({codex:true,account:true},'workbuddy'),/版本较旧/);
+ assert.throws(()=>api.checkAgent({codex:true,account:false},'workbuddy'),/版本较旧/);
  assert.throws(()=>api.checkAgent({...ready,workbuddy:false},'workbuddy'),/未找到 WorkBuddy/);
- assert.throws(()=>api.checkAgent({workbuddy:true,codex:false,account:true},'codex'),/未找到 Codex/);
- assert.throws(()=>api.checkAgent({account:true},'__proto__'),/请选择/);
+ assert.throws(()=>api.checkAgent({workbuddy:true,codex:false,account:false},'codex'),/未找到 Codex/);
+ assert.throws(()=>api.checkAgent({account:false},'__proto__'),/请选择/);
  const key=await api.connect(()=>{});
  assert.equal(key,ticket);
  assert.equal(wakes,1);
@@ -117,6 +121,18 @@ async function test(){
  await assert.rejects(run,/桌面任务标识/);
  events=[{desktop:{...desktop,code:'invalid'}}];
  await assert.rejects(()=>api.writeDraft(key,{notes:'测试材料',agent:'workbuddy'},()=>{}),/桌面任务标识/);
+ const loginCalls=[];
+ env.fetch=async(url,options)=>{
+  if(url===local+'/connect')return Response.json({service:'jygw-studio',xiumiLogin:'official-v1',ticket});
+  assert.equal(options.headers['X-Local-Token'],ticket);
+  loginCalls.push([url,JSON.parse(options.body)]);
+  return new Response(JSON.stringify({done:true,message:'已完成'}));
+ };
+ const report=m=>assert.equal(m,'已完成');
+ await api.xiumiAction('login',report);
+ await api.xiumiAction('forget',report);
+ await assert.rejects(()=>api.xiumiAction('other',report),/无效操作/);
+ assert.deepEqual(loginCalls,[[local+'/xiumi/login',{}],[local+'/xiumi/forget',{confirm:true}]]);
  env.fetch=async(url,options)=>{
   assert.equal(url,local+'/desktop/open');
   assert.equal(options.method,'POST');

@@ -11,7 +11,7 @@ import sys
 import webbrowser
 
 from main import write_json
-from xiumi_writer.config import load_credentials, parse_template_url
+from xiumi_writer.config import parse_template_url
 from xiumi_writer.jobs import JOBS_ARTICLE_TITLE
 from xiumi_writer.link_check import apply_link_result, check_links, collect_links, prepare_publication
 from xiumi_writer.jobs_template import build_jobs_article, verify_jobs_content, verify_jobs_rendering
@@ -30,7 +30,7 @@ def main():
     parser.add_argument('--no-open', action='store_true')
     args = parser.parse_args()
     output = Path(args.output or ('output/jobs_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f'))).resolve()
-    credentials = browser = None
+    browser = None
     try:
         output.mkdir(parents=True, exist_ok=True)
         document = json.loads(Path(args.snapshot).read_text(encoding='utf-8'))
@@ -45,9 +45,8 @@ def main():
             check_links(pending, lambda url, result: apply_link_result(document, url, result))
         document = prepare_publication(document)
         write_json(output / 'document.json', document)
-        credentials = load_credentials()
         from xiumi_writer.browser import XiumiBrowser
-        browser = XiumiBrowser(credentials, headless=args.headless)
+        browser = XiumiBrowser(headless=args.headless)
         print(f"就业资讯：{document['title']}；{count} 条，已过滤 {document.get('filtered_count', 0)} 条。")
         if document['links_omitted_rows']:
             print(f"{document['links_omitted_rows']} 条链接异常信息仅发布文字，不附“点此前往”链接。")
@@ -88,9 +87,6 @@ def main():
         return 0
     except Exception as exc:
         message = str(exc) or type(exc).__name__
-        if credentials:
-            for secret in (credentials.username, credentials.password):
-                message = message.replace(secret, '[已隐藏]')
         failure = {'error': message, 'verified': False,
                    'stage': browser.stage if browser else '输入或解析',
                    'saved_url': browser.saved_url if browser else None}

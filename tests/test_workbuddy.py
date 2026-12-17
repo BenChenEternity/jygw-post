@@ -20,6 +20,11 @@ import server
 import workbuddy
 
 
+class LoggedIn(nullcontext):
+    def login(self):
+        pass
+
+
 def sample(image=''):
     item = dict(heading='', text='介绍', image=image, caption='', url='')
     return dict(title='示例', summary='测试', sections={'b0': [item]}, notices=[])
@@ -156,7 +161,7 @@ def test_routes_to_only_selected_writer(monkeypatch, key):
     if key is not None:
         data['agent'] = key
     server.stream_job(data, lambda msg, **event: events.append((msg, event)),
-                      credentials=lambda: None, client_factory=lambda *a, **kw: nullcontext('fake'))
+                      client_factory=lambda *a, **kw: LoggedIn('fake'))
     assert calls == [key or 'codex']
     assert any(server.AGENTS[key or 'codex'] in msg for msg, _ in events)
     assert events[-1][1]['verified']
@@ -169,7 +174,7 @@ def test_no_fallback_when_workbuddy_fails(monkeypatch):
     monkeypatch.setattr(server, 'write', lambda *a: pytest.fail('unexpected fallback'))
     data = dict(template='yl1', notes='测试', enabled=['b0'], agent='workbuddy')
     with pytest.raises(author.Problem, match='已取消等待'):
-        server.stream_job(data, lambda *a, **kw: None, credentials=lambda: pytest.fail('unexpected save'))
+        server.stream_job(data, lambda *a, **kw: None, client_factory=lambda **kw: LoggedIn())
     for bad in ['other.exe', None, [], {}]:
         with pytest.raises(author.Problem, match='请选择'):
             server.selected_agent(dict(agent=bad))
@@ -193,7 +198,7 @@ def test_saved_completion_keeps_link_without_reopening_or_duplicate_notices():
     server.stream_job(dict(template='yl1', enabled=['b0','b2','b4','credit'], notes='测试', completion='saved'),
                       lambda msg, **kw: events.append(kw),
                       writer=lambda *args: dict(sample(), notices=notes),
-                      client_factory=lambda *a, **kw: Draft(), credentials=lambda: None)
+                      client_factory=lambda *a, **kw: Draft())
     assert next(e['plan'] for e in events if 'plan' in e)['notices'] == notes
     assert events[-1] == dict(saved='https://xiumi.us/studio/v5#/paper/for/12345/cube/0', created=True)
 
@@ -202,7 +207,6 @@ def test_desktop_stream_through_native_layout_with_simulated_save(desktop, monke
     # Use real HTTP, document collection, temporary files, reply validation and native layout.
     # Simulate only the desktop's response, shared config and the remote Xiumi boundary.
     monkeypatch.setattr(server, 'codex_path', lambda: None)
-    monkeypatch.setattr(server, 'credentials_path', lambda: desktop)
     monkeypatch.setattr(server.TEXTS, 'refresh', lambda **kw: server.TEXTS.default)
     monkeypatch.setattr(server, 'write', lambda *a: pytest.fail('unexpected Codex call'))
     link = 'https://xiumi.us/studio/v5#/paper/for/12345/cube/0'
@@ -216,8 +220,7 @@ def test_desktop_stream_through_native_layout_with_simulated_save(desktop, monke
     stream = server.stream_job
     monkeypatch.setattr(server, 'save', fake_save)
     monkeypatch.setattr(server, 'stream_job',
-                        lambda *a, **kw: stream(*a, credentials=lambda: None,
-                                                client_factory=lambda *a, **kw: nullcontext('offline'), **kw))
+                        lambda *a, **kw: stream(*a, client_factory=lambda *a, **kw: LoggedIn('offline'), **kw))
     doc = Document()
     doc.add_heading('色彩体验课', level=1)
     doc.add_paragraph('本期活动将举办红色主题展示。')

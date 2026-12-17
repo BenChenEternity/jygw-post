@@ -100,7 +100,7 @@ const activeRows=()=>buildRows(tpl()).filter(r=>r[0]!=='固定'&&!state().disabl
 const ids=()=>[...activeRows().map(r=>r[3].replace('block','b')),'credit'];
 function localStatus(){
  $('local').innerHTML=icon('shield',16)+(live?'本机工作台':'本机自动排版');
- $('localHint').textContent='只生成秀米草稿，不发布';
+ $('localHint').textContent='首次生成时登录秀米，仅存草稿';
 }
 function localText(){return state().imported||schedule[current]?.active||''}
 function currentText(){return localText()||tpl().text}
@@ -380,7 +380,7 @@ function setupLinks(){
  return `<section class="installBox">
  <div class="between"><b>新电脑 · Windows 排版助手</b>
  <a class="action" href="https://bencheneternity.github.io/jygw-post/jygw-windows.zip" download="jygw-windows.zip">${icon('save',15)}下载排版助手</a></div>
- <p>已有排版程序可跳过。新电脑需 Python 3.11+ 和 Edge 或 Chrome。解压到固定目录，双击「首次配置.cmd」，按提示设置秀米账号和网页唤起。可同时安装写稿技能。</p>
+ <p>首次使用或升级请下载新版。新电脑需 Python 3.11+ 和 Edge 或 Chrome。解压到固定目录，双击「首次配置.cmd」，按提示启用网页唤起。可同时安装写稿技能，无需填写秀米账号密码。</p>
  <div class="between"><b>仅安装 WorkBuddy 技能</b>
  <a class="action" href="${skillDownload}" download="jygw-draft.zip">${icon('save',15)}下载写稿技能</a></div>
  <p>在 WorkBuddy 桌面版依次打开「专家·技能·连接器 → 技能 → 添加技能 → 上传技能」，选择 jygw-draft.zip，无需解压。已安装的用户无需重复导入。</p>
@@ -403,17 +403,51 @@ $('connection').onclick=()=>{
  <ol class="instructions">
  <li>选择栏目、版式和写稿工具，拖入材料或粘贴文字，核对前言并关闭不需要的模块。</li>
  <li>点击「生成到秀米」。若浏览器询问，请允许打开本机排版程序和访问本机。生成期间保持此页面打开。</li>
+ <li>首次生成或登录过期时，在弹出的秀米官方窗口扫码或按提示登录。成功后自动继续，关闭登录窗口可取消。</li>
  <li>本次使用 ${agents[agentId]} 撰稿选图，程序按模板新建图文。秀米返回新稿编号后，点击「打开秀米新稿」核对内容和排版。</li>
  </ol>
  <p class="muted">仅创建草稿，不发布、不覆盖旧稿。活动文字、文件名和图片缩略图会由所选工具的模型服务处理，选用的图片会上传到秀米。不会自动切换工具。材料与账号不会上传到 GitHub。</p>
  ${setupLinks()}
  <p class="localHelp">请先登录所选写稿工具。${agentId==='workbuddy'?'生成时复制口令，在 WorkBuddy 桌面版新建对话并发送。请在 15 分钟内完成。':''}</p>
+ <section class="installBox">
+ <div class="between"><b>秀米登录</b><div class="row" id="sessionActions">
+ <button class="action" id="xiumiLogin">登录或切换账号</button>
+ <button class="action" id="xiumiForget">清除本机登录</button></div></div>
+ <p>首次生成时自动打开登录页。排版助手独立于常用浏览器，在当前 Windows 用户下加密保存登录状态。共用电脑用完请清除。</p>
+ <p id="sessionNotice" role="status" hidden></p>
+ </section>
  <p class="localHelp" role="status" id="diagnosis"></p>
  <div class="row dialogActions"><a class="action" target="_blank" rel="noreferrer" href="https://github.com/BenChenEternity/jygw-post#readme">查看配置说明 ↗</a><button class="btn" id="check">检测本机连接</button></div>`);
  const check=$('check'),box=$('diagnosis');
+ const login=$('xiumiLogin'),forget=$('xiumiForget'),notice=$('sessionNotice');
+ const sessionTask=async action=>{
+  if(busy||window.self!==window.top)return;
+  if(!live&&location.origin!==publishedOrigin){
+   try{wake()}catch{}
+   notice.hidden=false;
+   notice.innerHTML='请允许启动排版助手，然后在 <a class="action" href="'+loopback+'/" target="_blank" rel="noreferrer">本机工作台 ↗</a> 的「使用说明」中管理登录。';
+   return;
+  }
+  if(action==='forget'&&!window.confirm('清除排版助手保存的秀米登录状态？不会删除草稿或退出常用浏览器。'))return;
+  const report=text=>{notice.hidden=false;notice.textContent=text};
+  busy=true;
+  for(const btn of [check,login,forget,$('close')])btn.disabled=true;
+  const stay=e=>e.preventDefault();
+  $('dialog').addEventListener('cancel',stay);
+  report('正在连接本机排版助手…');
+  try{await xiumiAction(action,report)}
+  catch(err){report(err.name==='TypeError'?'未能连接本机排版助手。':err.message)}
+  finally{
+   busy=false;
+   $('dialog').removeEventListener('cancel',stay);
+   for(const btn of [check,login,forget,$('close')])btn.disabled=false;
+  }
+ };
+ login.onclick=()=>sessionTask('login');
+ forget.onclick=()=>sessionTask('forget');
  check.onclick=async()=>{
   const report=text=>{box.textContent=text};
-  check.disabled=true;
+  check.disabled=login.disabled=forget.disabled=true;
   report('正在检测本机连接，不提交材料。');
   try{
    if(!live&&location.origin!==publishedOrigin){
@@ -421,9 +455,9 @@ $('connection').onclick=()=>{
    }else if(!await connect(report,agentId)){
     return report('尚未连接。请在 Edge 或 Chrome 中允许打开本机程序，或运行「启动工作台.cmd」。');
    }
-   report('已检测到本机 '+agents[agentId]+' 写稿工具和秀米账号配置。未验证登录或使用额度。');
+   report('已连接本机排版助手并检测到 '+agents[agentId]+'。首次生成时会自动打开秀米官方登录页。');
   }catch(err){report(err.message)}
-  finally{check.disabled=false}
+  finally{check.disabled=login.disabled=forget.disabled=false}
  };
 };
 window.onbeforeunload=e=>{if(busy){e.preventDefault();e.returnValue=''}};
