@@ -40,6 +40,20 @@ def paragraph(html, style=''):
     return f'<p{attrs}>{html or "<br>"}</p>'
 
 
+def chinese_number(n):
+    # A section can contain up to 350 entries.
+    digits = '零一二三四五六七八九'
+    if n < 10:
+        return digits[n]
+    if n < 100:
+        return (digits[n//10] if n>=20 else '') + '十' + (digits[n%10] if n%10 else '')
+    rest = n%100
+    if not rest:
+        return digits[n//100]+'百'
+    join = '零' if rest<10 else '一' if rest<20 else ''
+    return digits[n//100]+'百'+join+chinese_number(rest)
+
+
 def bold(value):
     return paragraph('<strong>' + escape(value) + '</strong>')
 
@@ -55,14 +69,21 @@ def tag(rows, area, preview):
     return rows
 
 
+INDENTS = {'body':'2em', 'indented':'2.2857em', 'student':'2.1429em', 'report':'31.9998px'}
+
+
 def render_text(item, mode='body'):
     lines = split_runs(item['runs'])
     result = []
     for i, runs in enumerate(lines):
         html = styled(runs)
         style = ''
-        if mode == 'body':
+        if mode in INDENTS:
+            style = 'text-indent:'+INDENTS[mode]
+        elif mode == 'topic':
+            # The original sets the indent on the 16px paragraph and the font size on its span.
             style = 'text-indent:2em'
+            html = '<span style="font-size:87.5%">'+html+'</span>'
         elif mode == 'center':
             style = 'text-align:center'
         elif mode == 'org' and i:
@@ -230,6 +251,13 @@ class Layout:
         return html
 
     def prose(self, entry, path, mode='body', *, sub=True, links=True):
+        if mode == 'body':
+            if self.key in ('yl2','yh1','qc1'):
+                mode = 'indented'
+            elif self.key in ('qc2','pt1'):
+                mode = 'report'
+            elif self.key=='gz2' and path==(6,1,10):
+                mode = 'student'
         html = self.entry_html(entry,mode,sub=sub,links=links)
         if not html:
             return []
@@ -238,7 +266,7 @@ class Layout:
         if self.key == 'gz1' and path == (15,1,1):
             html = '<p><br/></p>' + html
         row = self.fill(path, html)
-        if (self.key,path) in (('yl1',20),('qc1',(9,3))):
+        if self.key=='qc1' and path==(9,3):
             row['txt1']['style']['fontSize'] = '87.5000%'
         return [row]
 
@@ -263,16 +291,19 @@ class Layout:
             for n, entry in enumerate(guests, 1):
                 name = re.sub(r'^\d+\s{2}', '', entry.get('sub', {}).get('text',''))
                 if yue:
-                    rows += self.photo(entry,14)
+                    if 'image' in entry:
+                        portrait = self.picture(14,entry['image'])
+                        portrait['img1']['style'].update(width='92%',maxWidth='100%',height='auto')
+                        rows.append(portrait)
                     if name:
                         rows += [self.fill(15,bold('嘉宾：'+name)), self.copy(16)]
-                    rows += self.prose(entry,17,'plain',sub=False)
+                    rows += self.prose(entry,17,'indented',sub=False)
                 else:
                     rows.append(self.fill(14,bold(f'{n:02d}')))
                     inside = []
                     if 'image' in entry:
                         inside.append(self.wrap((15,0),self.photo(entry,(15,0,0))))
-                    words = [self.fill((15,1,0),bold(name))] if name else []
+                    words = [self.fill((15,1,0),paragraph('<strong>'+escape(name)+'</strong>','text-align:center'))] if name else []
                     words += self.prose(entry,(15,1,1),'plain',sub=False)
                     if words:
                         inside.append(self.wrap((15,1),words))
@@ -282,13 +313,18 @@ class Layout:
             self.add(2,rows)
         if yue and self.entries(3):
             rows = [self.heading(18,3)]
-            topics = self.entries(3)
-            for n,entry in enumerate(topics):
+            number = 0
+            for entry in self.entries(3):
                 if 'sub' in entry:
-                    prefix = '' if n else '<p><br/></p>'
-                    rows.append(self.fill(19,prefix+bold(entry['sub']['text'])))
-                body = self.prose(entry,20,sub=False)
-                if body and n+1 < len(topics):
+                    prefix = '' if number else '<p><br/></p>'
+                    number += 1
+                    title = entry['sub']['text']
+                    label = chinese_number(number)
+                    if not re.fullmatch(r'\d{1,3}|[一二三四五六七八九十百]{1,4}',title):
+                        label += '、'+title
+                    rows.append(self.fill(19,prefix+bold(label)))
+                body = self.prose(entry,20,'topic',sub=False)
+                if body:
                     body[0]['txt1']['text'] += '<p><br/></p>'
                 rows += body + self.photo(entry,14)
             self.add(3,rows)
@@ -333,7 +369,7 @@ class Layout:
         if self.entries(1):
             self.add(1,[*self.content(1,(9,2),(9,3)),self.copy((9,4))],inner)
         if self.entries(2):
-            self.add(2,[self.heading((9,5),2), *self.content(2,(9,6),(9,3),mode='plain')],inner)
+            self.add(2,[self.heading((9,5),2), *self.content(2,(9,6),(9,3))],inner)
         if self.entries(3):
             self.add(3,self.content(3,(9,6),(9,3)),inner)
         if inner:
@@ -424,7 +460,7 @@ class Layout:
             rows = [self.wrap(10,before)] if before else []
             rows += self.photo(entry,11,12)
             if len(paragraphs)>1:
-                rest = [self.fill((13,min(n,1)),paragraph(styled(runs))) for n,runs in enumerate(paragraphs[1:]) if runs]
+                rest = [self.fill((13,min(n,1)),paragraph(styled(runs),'text-indent:2.2857em')) for n,runs in enumerate(paragraphs[1:]) if runs]
                 if 'link' in entry:
                     rest += self.prose({'link':entry['link']},(13,1))
                 if rest:

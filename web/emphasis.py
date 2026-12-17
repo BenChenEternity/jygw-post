@@ -80,6 +80,23 @@ def from_word(block):
         pieces.append(txt)
     return ''.join(pieces)
 
+_APPOINTMENT = re.compile(r'(?:先后担任|先后任|历任|曾任|现任|目前担任|担任)[：: \t]*')
+_POSITION = re.compile(r'(?:长|员|师|经理|总监|主任|负责人|顾问|教授|董事|秘书|专家|主管|总裁|助理|干部|编辑|合伙人|创始人|CEO|CTO)(?:[（(][^（）()]{1,12}[）)])?$')
+
+
+def career_spans(text):
+    """Keep adjacent appointments together, stopping before the next role or narrative."""
+    for match in _APPOINTMENT.finditer(text):
+        start = stop = match.end()
+        for clause in re.split(r'[，,]',re.split(r'[。；;\n？！!?]',text[start:],maxsplit=1)[0]):
+            if (stop-start+len(clause)>90 or _APPOINTMENT.match(clause)
+                    or not _POSITION.search(clause.rstrip())):
+                break
+            stop += len(clause)+1
+        if stop>start:
+            yield start,stop-1
+
+
 def body_runs(key,text,terms=(),module=''):
     ink=COLORS[key]
     # Keep user emphasis when a phrase is quoted literally by the model.
@@ -103,11 +120,22 @@ def body_runs(key,text,terms=(),module=''):
         for m in re.finditer(r'(?m)^[^\n：:]{1,26}[：:]',plain):parts.append((m.start(),m.end(),ink))
     if module in ('嘉宾介绍','本期嘉宾'):
         for m in re.finditer(r'(?m)^(?:获得荣誉|分享内容|嘉宾介绍)[：:]',plain):parts.append((m.start(),m.end(),'#000000'))
+    if module in ('招聘信息','活动信息','活动报名','宣讲安排','活动流程'):
+        for m in re.finditer(r'(?m)^(?:招聘对象|岗位方向|招聘岗位|任职要求|报名截止时间|报名截止|投递截止|报名方式|时间|地点|面向对象)[：:]',plain):
+            if not any(a<m.end() and b>m.start() for a,b,_ in parts):
+                parts.append((m.start(),m.end(),ink))
     for phrase in terms:
         if phrase not in plain:continue
         for hit in re.finditer(re.escape(phrase),plain):
             if not any(hit.start()<b and hit.end()>a for a,b,_ in parts):
                 parts.append((hit.start(),hit.end(),ink))
+    if module in ('嘉宾介绍','本期嘉宾','院友分享','嘉宾分享','正文'):
+        for start,end in career_spans(plain):
+            # A partial Word highlight (e.g. the organization) should not truncate the full job.
+            if any(a<start<b or a<end<b for a,b,_ in parts):
+                continue
+            parts=[(a,b,c) for a,b,c in parts if not (start<=a and b<=end)]
+            parts.append((start,end,ink))
     return spans(plain,parts)
 
 def styled(runs):

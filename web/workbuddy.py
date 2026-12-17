@@ -93,7 +93,7 @@ def instructions(code, request, shape, images):
     return (
         f'# 力工写稿 {code}\n\n'
         '只写本次任务。将下列样例中的空内容替换为正文，保留所有字段名和数组结构。'
-        '每个模块可有多条，缺少材料时保留空数组。每条的所有值都是字符串。'
+        '示例仅说明字段。按写作要求展开，多人或多节分别添加条目。只有完全无依据时才用空数组。每条的所有值都是字符串。'
         'notices 是需要核对的事项组成的字符串数组。完成后一次性写入同目录 reply.json。\n\n'
         + json.dumps(sample, ensure_ascii=False, indent=2)
         + '\n\n本次联系表文件（与本文件同目录）为 ' + ('、'.join(images) or '无，image 一律留空')

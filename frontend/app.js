@@ -249,6 +249,10 @@ function updatePaper(){
   }
   for(const el of tree.querySelectorAll('[data-img-slot]')){
    const [,title,desc]=t.blocks[+el.dataset.imgSlot];
+   if(title==='嘉宾介绍'){
+    el.innerHTML=icon('pic',16)+'嘉宾照片';
+    continue;
+   }
    el.innerHTML=icon('pic',16)+esc(title)+'<p>'+esc(desc)+'</p>';
   }
   for(const el of tree.querySelectorAll('[data-component="layout/row1-r1c1"],[data-component="card/001-cd1-base"]')){

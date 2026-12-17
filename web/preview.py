@@ -84,6 +84,13 @@ def skeleton(key):
                 add('heading','b1',text=label)
             else:
                 add('list',part)
+        elif key in ('yl1','gz1') and n==2:
+            add('image',part,ref=f'slot{n}')
+            add('sub',part,text='院友姓名' if key=='yl1' else '嘉宾姓名')
+            add('body',part,runs=[{'text':'介绍专业背景、主要经历与现职。\n结合个人经历，引出同学关心的选择。'}])
+        elif key=='yl1' and n==3:
+            add('sub',part,text='走近主题，提出问题')
+            add('body',part,runs=[{'text':desc}])
         elif role == '选图' or (key,n) in {('yl1',4),('gz1',3),('lf1',2),('qc1',4),('qc2',8),('yh1',3)}:
             add('image',part,ref=f'slot{n}')
         else:

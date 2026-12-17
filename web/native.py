@@ -15,8 +15,92 @@ native=json.loads((HERE/'native.json').read_text('utf-8'))
 fixed=json.loads((HERE/'images.json').read_text('utf-8'))
 old_ids={str(t['ref']) for t in catalog['templates'].values() if 'ref' in t}|{'724511023'}
 
-def lines(value):
-    return [s.strip() for s in value.splitlines() if s.strip()]
+# Numbering is owned by the native component, never inferred from a date or job code.
+_ORDINAL = re.compile(
+    r'^\s*(?:[（(][一二三四五六七八九十百零〇两0-9]{1,5}[)）]|'
+    r'(?:[一二三四五六七八九十百零〇两]{1,5}|\d{1,3})(?:、|[.．](?!\d))|'
+    r'\d{1,2}\s*[|｜]\s*|0[1-9]\s+)\s*'
+)
+
+
+def plain(value):
+    return MARK.sub(r'\1',value).strip()
+
+
+def display_name(value):
+    value = _ORDINAL.sub('',plain(value))
+    value = re.sub(r'^(?:分享嘉宾|主讲嘉宾|嘉宾|主讲人|分享人)\s*[：:]\s*','',value)
+    return re.sub(r'(?<=\S)(?:学长|学姐)$','',value).strip()
+
+
+def split_topics(row):
+    """Some writers put several numbered headings and their paragraphs in a single entry."""
+    lines = row['text'].strip().splitlines()
+    starts = [i for i,line in enumerate(lines) if len(line)<=48 and _ORDINAL.match(plain(line))
+              and not re.search(r'[。！？；：]$',plain(line))]
+    if (not starts or starts[0]!=0 or len(starts)<2 or row['image'] or row['url']
+            or plain(row['heading']) not in ('','内容预告',plain(lines[0]))):
+        return [row]
+    groups = [lines[a:b] for a,b in zip(starts,starts[1:]+[len(lines)])]
+    if any(not ''.join(group[1:]).strip() for group in groups):
+        return [row]
+    return [dict(row,heading=group[0],text='\n'.join(group[1:])) for group in groups]
+
+
+def normalize_entry(row, key, role, block):
+    """Drop duplicate labels before the preview and the editable draft diverge."""
+    e = {k:row[k].strip() for k in ('heading','text','image','caption','url')}
+    title = plain(e['heading'])
+    caption = plain(e['caption'])
+    if title == block:
+        title = ''
+    if block in guest_titles:
+        title = display_name(title)
+        if title and display_name(caption) == title:
+            e['caption'] = ''
+        if title and block in ('嘉宾介绍','本期嘉宾'):
+            # Official portrait layouts have one name component, with no grey caption below the image.
+            e['caption'] = ''
+        if key == 'yl1' and block=='嘉宾介绍' and title and re.match(r'^(?:\*\*)?(?:19|20)\d{2}\s*届',e['text']):
+            e['text'] = title+'，'+e['text']
+    elif role == '选图':
+        # Preserve the descriptive caption without rendering a second heading or a repeated paragraph.
+        if e['image'] and not e['caption'] and title:
+            e['caption'] = title
+        if e['caption'] and plain(e['text'])==plain(e['caption']):
+            e['text'] = ''
+        if title in (block,plain(e['caption'])):
+            title = ''
+    if block in ('内容预告','共振·微语录','阅·力微语录','精彩回顾') or key=='hj1':
+        title = _ORDINAL.sub('',title)
+        if block!='内容预告':
+            e['text'] = _ORDINAL.sub('',e['text'])
+        if re.fullmatch(r'[0-9]{1,3}|[一二三四五六七八九十百]{1,4}',title):
+            title = ''
+    if block=='内容预告' and not title:
+        first,sep,rest = e['text'].partition('\n')
+        if sep and rest.strip() and len(first)<48 and (_ORDINAL.match(plain(first)) or
+                (MARK.fullmatch(first) and not re.search(r'[。！？]',first))):
+            title = _ORDINAL.sub('',plain(first))
+            e['text'] = rest.strip()
+        elif re.fullmatch(r'\d{1,3}|[一二三四五六七八九十百]{1,4}',plain(e['heading'])):
+            # A bare number supplied by the agent is a title slot, not title text.
+            title = plain(e['heading'])
+    first,sep,rest = e['text'].partition('\n')
+    if sep and rest.strip() and _ORDINAL.sub('',plain(first)).rstrip('：:') in {title,block}:
+        e['text'] = rest.strip()
+    if title and e['caption'] and plain(e['caption'])==title:
+        e['caption'] = ''
+    if e['image'] and e['caption'] and plain(e['text'])==plain(e['caption']):
+        e['caption'] = ''
+    if e['text'] and title and plain(e['text'])==title:
+        if block in guest_titles:
+            e['text'] = ''
+        else:
+            title = ''
+    e['heading'] = title
+    return e
+
 
 def prepare(payload, result, photos, source,editions=None,*,include_credit=True):
     key,t,fields=selection(payload,editions)
@@ -76,15 +160,17 @@ def prepare(payload, result, photos, source,editions=None,*,include_credit=True)
             blank='\u3000\u3000'
             put('credit','\n'.join(f'{role}  |  {name or blank}' for role,name in names.items()))
             continue
+        if block=='内容预告':
+            entries=[topic for row in entries for topic in split_topics(row)]
+            if len(entries)>350:raise Problem('内容预告的条目过多。')
+        entries=[normalize_entry(row,key,role,block) for row in entries]
         is_guest=block in guest_titles
         if is_guest:
             # A shared image is ambiguous even for the first person in the list.
             counts=Counter(row['image'].strip() for row in entries)
-            names={MARK.sub(r'\1',row['heading']).strip() for row in entries}
+            names={row['heading'] for row in entries}
         valid=[]
-        for row in entries:
-            e={k:row[k].strip() for k in ('heading','text','image','caption','url')}
-            e['heading']=MARK.sub(r'\1',e['heading']).strip()
+        for e in entries:
             if e['image'] and e['image'] not in photos:raise Problem('配图编号无效，已停止。')
             if is_guest and e['image']:
                 ref=e['image']
@@ -119,7 +205,7 @@ def prepare(payload, result, photos, source,editions=None,*,include_credit=True)
             put('heading',block)
         for i,e in enumerate(valid):
             entry=i
-            if is_guest and len(valid)>1 and e['heading']:put('sub',f'{i+1:02d}  '+e['heading'])
+            if is_guest and key in ('yl1','gz1') and len(valid)>1 and e['heading']:put('sub',f'{i+1:02d}  '+e['heading'])
             elif e['heading'] and e['heading']!=block:put('sub',e['heading'])
             if e['image']:
                 pic(e['image'])
