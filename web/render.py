@@ -3,6 +3,7 @@ import base64
 import json
 from pathlib import Path
 from downloads import skill_zip
+from preview import DECOR, skeleton
 from emphasis import COLORS
 from shared_text import CATALOG, EDIT_URL, FILE, REPO, BRANCH, decode
 
@@ -20,7 +21,12 @@ def render(config, token=''):
         ext = 'gif' if name == CATALOG['brand'] else 'webp'
         data = (FRONTEND / 'assets' / (name + '.' + ext)).read_bytes()
         assets[name] = f'data:image/{ext};base64,' + base64.b64encode(data).decode('ascii')
+    for filename in DECOR:
+        stem, ext = filename.split('.')
+        data = (FRONTEND / 'assets' / filename).read_bytes()
+        assets[stem] = f'data:image/{ext};base64,' + base64.b64encode(data).decode('ascii')
     variables = {
+        'paperTemplates': {key: skeleton(key) for key in CATALOG['templates']},
         'skillDownload': 'data:application/zip;base64,' + base64.b64encode(skill_zip()).decode('ascii'),
         'templates': config['templates'],
         'bundledRevision': config['revision'],

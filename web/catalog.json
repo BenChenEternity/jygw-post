@@ -93,7 +93,10 @@
           "报名问卷",
           "本期问卷二维码与报名说明"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color"
+      }
     },
     "yl2": {
       "type": "回顾",
@@ -139,7 +142,16 @@
           "阅·力微语录",
           "有出处的分享原话或已确认的摘编，不编造引语"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color",
+        "fontSize": "75.00%",
+        "letterSpacing": "2px",
+        "lineHeight": "2",
+        "paddingLeft": "0px 10px",
+        "paddingRight": "0px 10px",
+        "paragraphMargin": 0
+      }
     },
     "gz1": {
       "type": "预告",
@@ -170,7 +182,10 @@
           "活动报名",
           "本期问卷二维码与报名说明"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color"
+      }
     },
     "gz2": {
       "type": "回顾",
@@ -225,7 +240,16 @@
           "精彩回顾",
           "从往期文章库选择标题与链接"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color",
+        "fontSize": "87.50%",
+        "letterSpacing": "1px",
+        "lineHeight": "1.8",
+        "paddingLeft": "5px",
+        "paddingRight": "5px",
+        "paragraphMargin": 0
+      }
     },
     "yh1": {
       "type": "预告",
@@ -260,7 +284,10 @@
           "结语",
           "结合本期单位和主题发出邀请"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color"
+      }
     },
     "qc1": {
       "type": "预告",
@@ -295,7 +322,10 @@
           "活动报名",
           "使用本次活动的报名二维码"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color"
+      }
     },
     "qc2": {
       "type": "回顾",
@@ -350,7 +380,16 @@
           "尾部二维码",
           "核对用途和有效性后再放入"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color",
+        "fontSize": "75.00%",
+        "letterSpacing": "2px",
+        "lineHeight": "2",
+        "paddingLeft": "0px 10px",
+        "paddingRight": "0px 10px",
+        "paragraphMargin": 0
+      }
     },
     "hj1": {
       "type": "汇总",
@@ -369,7 +408,10 @@
           "推文信息 · 点此前往",
           "按板块列出每条标题和原链接，检查截止日期与重复项"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color"
+      }
     },
     "lf1": {
       "type": "预告",
@@ -400,12 +442,14 @@
           "报名邀请",
           "结合培训主题与求职阶段撰写结语"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color"
+      }
     },
     "pt1": {
       "type": "通用",
       "title": "自定推文标题",
-      "warning": "暂未提供普通推文样稿。此处仅展示建议结构。",
       "blocks": [
         [
           "写稿",
@@ -416,8 +460,29 @@
           "选图",
           "正文配图",
           "按需选择图片及图注"
+        ],
+        [
+          "写稿",
+          "结语",
+          "只在材料提供结语时保留原意"
+        ],
+        [
+          "选图",
+          "尾部二维码",
+          "只用明确标注的本期二维码"
         ]
-      ]
+      ],
+      "pageStyle": {
+        "backgroundColor": "tn-default-color",
+        "fontSize": "75.00%",
+        "letterSpacing": "2px",
+        "lineHeight": "2",
+        "paddingLeft": "0px 10px",
+        "paddingRight": "0px 10px",
+        "paragraphMargin": 0
+      },
+      "ref": "724511023",
+      "tail": "2238ff74"
     }
   }
 }

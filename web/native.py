@@ -1,13 +1,12 @@
 """Build editable Xiumi components from sanitized JYGW samples, never update an existing paper."""
 import json,re
 from collections import Counter
-from html import escape
 from copy import deepcopy
 from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
-from emphasis import COLORS, MARK, body_runs, fixed_runs, split_runs, styled
+from emphasis import COLORS, MARK, body_runs, fixed_runs, styled
 
-from xiumi_writer.template import _walk, _render_html, _render_heading
+from layouts import compose
 from xiumi_writer.jobs_template import information_list_html
 from xiumi_writer.verification import verify_saved
 from author import HERE, Problem, catalog, guest_titles, sections, selection
@@ -32,16 +31,17 @@ def prepare(payload, result, photos, source,editions=None,*,include_credit=True)
             notices.append(message)
     plan=[]
     terms=sorted({m[1].strip() for m in MARK.finditer(source) if 2<=len(m[1].strip())<=150},key=len,reverse=True)[:400]
+    part,entry='header',0
     def put(kind,text='',**extra):
         if kind in ('body','caption','credit','poem','preface'):
-            role=extra.pop('role',kind)
+            role=extra.get('role',kind)
             if kind=='poem' or (kind=='preface' and text==t.get('text')):
                 runs=t.get('fixedRuns',{}).get(role) or fixed_runs(key,role,text)
             else:
                 runs=body_runs(key,text,terms if kind=='body' else (),extra.get('module',''))
             extra['runs']=runs
             text=''.join(r['text'] for r in runs)
-        plan.append({'kind':kind,'text':text,**extra})
+        plan.append({'kind':kind,'text':text,'part':part,'entry':entry,**extra})
     def pic(ref):put('image',ref=ref)
     pic(catalog['brand'])
     if col['theme'] and not t.get('noTheme'):pic(col['theme'])
@@ -53,10 +53,11 @@ def prepare(payload, result, photos, source,editions=None,*,include_credit=True)
     used=set()
     any_content=False
     for id,(role,block,desc) in sections(t).items():
+        part,entry=id,0
         if id=='credit':
-            if t.get('org'):put('poem','【主办单位】\n'+t['org'],role='org')
-            if t['type']=='回顾':put('end','END')
+            if t['type'] in ('回顾','通用'):put('end','END')
             if t.get('tail'):pic(t['tail'])
+            if t.get('org'):put('poem','【主办单位】\n'+t['org'],role='org')
         if role=='固定':
             put('poem',desc,role='closing');continue
         if id=='credit':
@@ -100,6 +101,7 @@ def prepare(payload, result, photos, source,editions=None,*,include_credit=True)
             if role=='选图' and not e['image']:continue
             if any(e[k] for k in ('text','image','heading','url')):valid.append(e)
         if not valid:
+            if key=='pt1' and id in ('b2','b3'):continue
             missing_notice(block,'未填入「'+block+'」，请核对本期材料。');continue
         if key=='hj1' and id=='b0' and 'b1' in fields:continue
         if id!='credit':any_content=True
@@ -109,13 +111,14 @@ def prepare(payload, result, photos, source,editions=None,*,include_credit=True)
                 name=e['heading'] if 'b0' in fields else ''
                 runs=body_runs(key,e['text'] or e['url'],terms)
                 groups.setdefault(name,[]).append({'text':''.join(r['text'] for r in runs),'runs':runs,'links':[e['url']] if e['url'] else []})
-            for name,items in groups.items():
+            for entry,(name,items) in enumerate(groups.items()):
                 if name:put('heading',name)
                 put('list',items=items)
             continue
         if (role!='选图' and t['type'] not in ('回顾','通用') and key!='hj1') or block in ('阅·力微语录','共振·微语录','精彩回顾'):
             put('heading',block)
         for i,e in enumerate(valid):
+            entry=i
             if is_guest and len(valid)>1 and e['heading']:put('sub',f'{i+1:02d}  '+e['heading'])
             elif e['heading'] and e['heading']!=block:put('sub',e['heading'])
             if e['image']:
@@ -126,21 +129,6 @@ def prepare(payload, result, photos, source,editions=None,*,include_credit=True)
     if not any_content:raise Problem('本期正文没有可填内容。请补充活动信息或启用正文模块。')
     return {'title':title,'summary':MARK.sub(r'\1',result.get('summary','').strip())[:120],'flow':plan,'color':COLORS[key],
             'notices':list(dict.fromkeys(notices)),'key':key}
-
-def text_row(html,size=14,align='justify',space=2):
-    row=deepcopy(native['body']['col1']['items'][0])
-    row['txt1']['text']=html
-    row['txt1']['style'].update(textAlign=align,fontSize=f'{size}px',letterSpacing=f'{space}px',lineHeight='2')
-    row['_comp']['style'].update(marginTop='6px',marginBottom='6px')
-    return row
-
-def normal(runs,color):
-    prototype=native['body']['col1']['items'][0]['txt1']['text']
-    proto=prototype.replace('#ac0c0c',color).replace('rgb(172, 12, 12)',color)
-    body=BeautifulSoup(_render_html(proto,[{'text':r['text'],'bold':bool(r.get('style'))} for r in runs],'paragraph'),'html.parser')
-    for tag,run in zip(body.find_all('strong'),(r for r in runs if r.get('style')),strict=True):
-        tag['style']=run['style']
-    return str(body)
 
 def native_list(item):
     soup=BeautifulSoup(information_list_html(item),'html.parser')
@@ -154,57 +142,15 @@ def native_list(item):
 
 def article(plan,urls):
     data=deepcopy(native['shell'])
-    color=plan['color']
     data['$appendix']={name:{} for name in ('yzkFontFaces','formulas','fragments','autoCompose')}
     data.update(title=plan['title'],desc=plan['summary'],cover=fixed[catalog['brand']])
-    rows=data['cubes'][0]['pages'][0]['layers'][0]['comps']['items']
-    card=deepcopy(native['body'])
-    inner=card['col1']['items'];inner.clear()
-    def flush():
-        if inner:
-            rows.append(deepcopy(card));inner.clear()
-    for index,item in enumerate(plan['flow']):
-        kind=item['kind'];s=item['text']
-        if kind in ('preface','end','credit','poem'):flush()
-        if kind=='image':
-            ref=item['ref']
-            img=deepcopy(native['head'] if index==0 else native['tail'] if ref in fixed else native['body']['col1']['items'][1])
-            src=fixed[ref] if ref in fixed else urls.get(ref,'')
-            if not src or not src.startswith(('https://','//')):raise Problem('缺少有效的秀米图片地址，未保存。')
-            img['img1']['src']=src
-            if ref in fixed:flush();rows.append(img)
-            else:inner.append(img)
-        elif kind=='preface':
-            pref=deepcopy(native['preface'])
-            cells=[a for _,a in _walk(pref) if isinstance(a,dict) and a.get('type')=='text']
-            cells[0]['text']=_render_heading(cells[0]['text'],item['title'])
-            cells[0]['style']['color']='#ac0c0c' if plan['key']=='yl2' else color
-            # Keep the paragraph color explicit when the editor drops a default component color.
-            ink='#6b6b6b' if plan['key'] in ('yl2','qc2') else '#3e3e3e'
-            cells[1]['style'].pop('color',None)
-            cells[1]['text']=''.join(f'<p style="text-indent:2em;color:{ink};">'+(styled(q) or '<br>')+'</p>' for q in split_runs(item['runs']))
-            rows.append(pref)
-        elif kind=='end':rows.append(deepcopy(native['end']))
-        elif kind=='poem':
-            rows.append(text_row(''.join('<p>'+ (styled(q) or '<br>')+'</p>' for q in split_runs(item['runs'])),14,'center',1))
-        elif kind=='credit':
-            r=deepcopy(native['credit'])
-            r['txt1']['text']=''.join('<p>'+styled(q)+'</p>' for q in split_runs(item['runs']) if q)
-            rows.append(r)
-        elif kind in ('heading','sub'):
-            html='<p><strong style="color:'+color+'">'+escape(s)+'</strong></p>'
-            inner.append(text_row(html,16 if kind=='heading' else 14,'center',1))
-        elif kind=='body':
-            for q in split_runs(item['runs']):
-                if any(run['text'].strip() for run in q):inner.append(text_row(normal(q,color)))
-        elif kind=='caption':
-            caption=deepcopy(native['body']['col1']['items'][2])
-            caption['txt1']['text']='<p>'+styled(item['runs'])+'</p>'
-            inner.append(caption)
-        elif kind=='list':inner.append(text_row(native_list(item),14,'left',0))
-        elif kind=='link':inner.append(text_row('<p><a href="'+escape(item['url'],quote=True)+'" target="_blank">点此前往</a></p>',14,'center',0))
-        else:raise Problem('遇到未知内容模块，停止保存。')
-    flush()
+    page=data['cubes'][0]['pages'][0]
+    page['_comp']['style']=deepcopy(catalog['templates'][plan['key']]['pageStyle'])
+    rows=page['layers'][0]['comps']['items']
+    for item in plan['flow']:
+        if item['kind']=='image' and not (fixed.get(item['ref']) or urls.get(item['ref'],'')).startswith(('https://','//')):
+            raise Problem('缺少有效的秀米图片地址，未保存。')
+    rows.extend(compose(plan, {**urls, **fixed}, native_list))
     return data
 
 def save(plan,photos,notify,client,*,verify_content=True):

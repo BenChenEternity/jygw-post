@@ -13,6 +13,7 @@ function checkAgent(info,agent){
  if(agent==='workbuddy'&&info.workbuddyMode!==desktopMode)throw Error('本机排版程序版本较旧，无法使用桌面技能。请更新并重启本机工作台。');
  if(!info[agent])throw Error('本机未找到 '+agents[agent]+' 的写稿工具，请检查安装。');
  if(agent==='workbuddy'&&!info.workbuddySkill)throw Error('请点击「下载写稿技能」，在 WorkBuddy 里通过「添加技能 → 上传技能」导入 ZIP。');
+ if(info.nativeLayouts!==1)throw Error('本机排版助手版本较旧，无法套用新版秀米组件。请从「使用说明」下载新版排版助手并重启。');
  if(!info.account)throw Error('请在排版助手目录中运行「配置秀米账号.cmd」，完成首次配置后再生成。');
 }
 

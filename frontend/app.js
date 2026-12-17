@@ -47,26 +47,17 @@ function labelChip(kind){
 }
 function buildRows(t){
  const rows=t.intro?[['固定','栏目引语',t.intro,'intro']]:[];
- t.blocks.forEach((b,i)=>rows.push([...b,'block'+i]));
- if(t.org)rows.push(['固定','主办单位',t.org,'org']);
- if(t.type==='回顾')rows.push(['固定','结束标记','END','end']);
+ const afterTail=[];
+ t.blocks.forEach((b,i)=>(b[1]==='尾部二维码'?afterTail:rows).push([...b,'block'+i]));
+ if(['回顾','通用'].includes(t.type))rows.push(['固定','结束标记','END','end']);
  if(t.tail)rows.push(['固定','尾图',t.tail===tower?'博雅塔水彩插画':'校门分隔线','tail']);
+ rows.push(...afterTail);
+ if(t.org)rows.push(['固定','主办单位',t.org,'org']);
  rows.push(['固定','署名',t.credit||(t.type==='回顾'?'文字、摄影、编辑、审核':'文字、编辑、审核'),'credit']);
  return rows;
 }
-function paperRows(rows){
- return rows.map(([kind,title,desc,id])=>{
-  if(id==='tail')return img(tpl().tail,'尾图','id="tail"');
-  if(id==='end')return '<div class="end" id="end">END</div>';
-  if(id==='credit')return '<div class="credit" id="credit">'+desc.split('、').map(t=>esc(t)+'  |  '+esc(tpl().credits?.[t]||'\u3000\u3000')).join('<br>')+'</div>';
-  if(kind==='固定')return '<div id="'+id+'" class="poem">'+showRuns(tpl().fixedRuns[id==='org'||id==='intro'?id:'closing'])+'</div>';
-  return '<section class="slot" id="'+id+'">'+icon(kind==='选图'?'pic':kind==='写稿'?'edit':'paper',15)+esc(title)+'<p>'+esc(desc)+'</p></section>';
- }).join('');
-}
 function render(reset=true){
  const c=col(),t=tpl(),tabs=Object.keys(templates).filter(k=>k.startsWith(c.key));
- const hasTheme=c.theme&&!t.noTheme;
- const rows=buildRows(t),intro=rows.filter(r=>r[3]==='intro'),rest=rows.filter(r=>r[3]!=='intro');
  document.documentElement.style.setProperty('--accent',c.color);
  document.documentElement.style.setProperty('--wash',c.color+'10');
  $('nav').innerHTML=columns.map(n=>'<button class="nav '+(n.key===c.key?'active':'')+'" style="--tint:'+n.color+'" data-go="'+(templates[n.key+current.slice(-1)]?n.key+current.slice(-1):n.key+'1')+'" aria-pressed="'+(n.key===c.key)+'">'+icon(n.icon,20)+'<div><strong>'+n.name+'</strong><span>'+n.desc+'</span></div></button>').join('');
@@ -158,10 +149,7 @@ function prefaceHTML(value=currentText()){
 function prefaceEditor(text){
  return text===tpl().text?tpl().fixedRuns.preface.map(r=>r.style?'**'+r.text+'**':r.text).join(''):text;
 }
-function prefaceView(heading,html){
- const title=current==='yl2'?'#ac0c0c':inkColors[current];
- return '<section id="preface"><div class="cap" style="color:'+title+'">'+esc(heading)+'</div><div class="prose" style="color:'+(['qc2','yl2'].includes(current)?'#6b6b6b':'#3e3e3e')+'">'+html.split('\n').map(q=>'<p>'+q+'</p>').join('')+'</div></section>';
-}
+
 function markChange(){const s=state();s.draft=null;s.pics={};s.error=false;s.status='';s.ok=false}
 function fileSize(bytes){
  if(bytes<1024)return bytes+' B';
@@ -228,19 +216,60 @@ function addFiles(files){
 function updatePaper(){
  const t=tpl(),c=col(),s=state();
  $('previewLabel').innerHTML=icon('phone')+(s.draft?'稿件预览':'版式预览')+'<small class="subtle">· '+c.name+' '+t.type+'</small>';
- if(s.draft){
-  $('paper').innerHTML='<h2 style="margin:0 0 14px">'+esc(s.draft.title)+'</h2>'+s.draft.flow.map(o=>{
-   if(o.kind==='image')return '<img style="margin:12px 0" alt="配图" src="'+(assets[o.ref]||s.pics[o.ref])+'">';
-   if(o.kind==='preface')return prefaceView(o.title,showRuns(o.runs));
-   if(o.kind==='list')return '<ol>'+o.items.map(i=>'<li>'+showRuns(i.runs)+(i.links.length?' <span style="color:#3369a3">点此前往</span>':'')+'</li>').join('')+'</ol>';
-   if(o.kind==='heading'||o.kind==='sub')return '<div class="cap" style="font-weight:700;color:'+inkColors[current]+'">'+esc(o.text)+'</div>';
-   return '<div class="'+({caption:'caption',credit:'credit',poem:'poem',end:'end'}[o.kind]||'prose')+'">'+(o.runs?showRuns(o.runs):esc(o.text))+'</div>';
-  }).join('');return;
+ const paper=$('paper'), template=document.createElement('template');
+ const draft=s.draft;
+ template.innerHTML=draft?.layout||paperTemplates[current];
+ const tree=template.content;
+ if(draft?.layout){
+  // A local writer response may contain escaped material. Keep the preview inert.
+  for(const node of tree.querySelectorAll('*')){
+   if(!/^(section|div|span|strong|b|p|br|img|svg|path|circle|ol|li|a)$/i.test(node.tagName)){node.remove();continue}
+   for(const attr of [...node.attributes]){
+    if(!/^(style|class|alt|viewBox|d|cx|cy|r|data-(component|asset|background))$/i.test(attr.name))node.removeAttribute(attr.name);
+   }
+  }
+ }else{
+  const seen=new Set();
+  for(const el of tree.querySelectorAll('[data-area]')){
+   const id=el.dataset.area;
+   if(s.disabled.has(id)||(id==='preface'&&!t.text)){el.remove();continue}
+   if(!seen.has(id)){seen.add(id);el.id=id}
+  }
+  for(const el of tree.querySelectorAll('[data-fixed]')){
+   const name=el.dataset.fixed;
+   if(name==='credit'){
+    el.innerHTML=Object.entries(t.credits).map(([role,person])=>'<p>'+esc(role)+'  |  '+esc(person||'\u3000\u3000')+'</p>').join('');
+    continue;
+   }
+   const html=name==='preface'?prefaceHTML():showRuns(t.fixedRuns[name]||[]);
+   el.innerHTML=html.split('\n').map((line,i)=>{
+    const style=name==='preface'?'text-indent:2em':name==='org'?(i?'color:black':''):'text-align:center';
+    return '<p style="'+style+'">'+(line||'<br>')+'</p>';
+   }).join('');
+  }
+  for(const el of tree.querySelectorAll('[data-img-slot]')){
+   const [,title,desc]=t.blocks[+el.dataset.imgSlot];
+   el.innerHTML=icon('pic',16)+esc(title)+'<p>'+esc(desc)+'</p>';
+  }
+  for(const el of tree.querySelectorAll('[data-component="layout/row1-r1c1"],[data-component="card/001-cd1-base"]')){
+   if(!el.querySelector('img,.photoSlot,[data-component]')&&!el.textContent.trim())el.remove();
+  }
  }
- const rows=buildRows(t).filter(r=>r[0]==='固定'||!s.disabled.has(r[3]));
- const intro=rows.filter(r=>r[3]==='intro'),rest=rows.filter(r=>r[3]!=='intro');
- $('paper').innerHTML=img(brand,'学院统一头图','id="head"')+(c.theme&&!t.noTheme?img(c.theme,c.name+'主题图','class="topic" id="theme"'):'')+paperRows(intro)+
- (t.text?prefaceView(label(),prefaceHTML()):'')+paperRows(rest);
+ for(const el of tree.querySelectorAll('[data-asset]')){
+  const ref=el.dataset.asset;
+  const source=assets[ref]||s.pics?.[ref];
+  if(typeof source==='string'&&/^data:image\/(?:webp|jpeg|png|gif);base64,/.test(source))el.src=source;
+ }
+ for(const el of tree.querySelectorAll('[data-background]')){
+  const src=assets[el.dataset.background];
+  if(src)el.style.backgroundImage='url("'+src+'")';
+ }
+ paper.replaceChildren(tree);
+ if(draft){
+  const h=document.createElement('h2');
+  h.textContent=draft.layout?draft.title:'本机排版助手版本较旧，当前显示模板示意。';
+  paper.prepend(h);
+ }
 }
 function controls(){
  const t=tpl(),s=state(),rows=buildRows(t);
@@ -321,7 +350,7 @@ async function generate(){
   await writeDraft(key,body,e=>{
    s.desktop=e.desktop||null;
    if(e.config)applyConfig(e.config);
-   if(e.plan){s.draft=e.plan;s.pics=e.previews;updatePaper();$('desk').scrollTop=0}
+   if(e.plan){s.draft=e.plan;s.draft.layout=e.layout;s.pics=e.previews;updatePaper();$('desk').scrollTop=0}
    if(e.saved)s.link=e.saved;
    s.status=e.message;s.error=!!e.error;s.ok=!!(e.created||e.verified);statusView();
   });

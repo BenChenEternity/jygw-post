@@ -13,6 +13,7 @@ from author import Problem,selection,collect,contacts,write,schema,prompt,codex_
 import workbuddy
 from workbuddy import write_workbuddy
 from native import prepare,save,article,fixed
+from preview import draft_preview
 from shared_text import TextStore
 from render import render
 TEXTS=TextStore()
@@ -83,7 +84,8 @@ def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=l
         if config and config.get('error'):
             plan['notices'].insert(0,config['error']+'，本稿采用'+config['source']+'文案，请核对前言和署名。')
         used={e['ref'] for e in plan['flow'] if e['kind']=='image' and e['ref'] not in fixed}
-        article(plan,{k:'https://img.xiumi.us/local-check' for k in used})
+        local_urls = {k:'https://img.xiumi.us/local-check/'+k for k in used}
+        preview = draft_preview(article(plan,local_urls), {**fixed,**local_urls})
         from PIL import Image
         import io
         previews={}
@@ -92,7 +94,7 @@ def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=l
                 im.thumbnail((650,820))
                 buf=io.BytesIO();im.convert('RGB').save(buf,'JPEG',quality=85)
                 previews[k]='data:image/jpeg;base64,'+base64.b64encode(buf.getvalue()).decode('ascii')
-        notify('稿件已生成，正在准备秀米原生组件',plan=plan,previews=previews)
+        notify('稿件已生成，正在准备秀米原生组件',plan=plan,previews=previews,layout=preview)
         account=credentials()
         client=client_factory(account,headless=True,timeout=90,log=lambda msg:notify(client.redact(msg)))
         # Older workbenches expect a verified event after reopening the document.
@@ -113,7 +115,7 @@ def stream_job(data,notify,writer=None,client_factory=XiumiBrowser,credentials=l
         notify('已保存并核验秀米新稿',saved=link,verified=True)
 
 def http_info():
-    return {'service':'jygw-studio','codex':bool(codex_path()),'workbuddy':bool(workbuddy.desktop_path()),
+    return {'service':'jygw-studio','nativeLayouts':1,'codex':bool(codex_path()),'workbuddy':bool(workbuddy.desktop_path()),
             'workbuddyMode':'desktop-skill-v1','workbuddySkill':workbuddy.installed(),
             'account':credentials_path().is_file()}
 

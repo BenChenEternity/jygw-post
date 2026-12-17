@@ -61,17 +61,23 @@ h2{font-size:16px;font-weight:620}h3{font-size:14px;font-weight:600}
 .desk{background:#f0f3f4;border-left:1px solid var(--rule);padding:0 24px 42px;position:relative;scroll-behavior:smooth}
 .previewtop{position:sticky;top:0;background:#f0f3f4f5;padding:19px 0 16px;z-index:1;max-width:398px;margin:auto}
 .previewtop .row{font-weight:550;gap:6px;font-size:14px}
-#paper{margin:0 auto;background:#fff;width:min(100%,398px);padding:16px;box-shadow:0 5px 24px #1e30370d,0 1px 3px #29413c0c;min-height:400px;border-radius:10px}
-#paper img{display:block;width:100%;height:auto}
-#paper .topic{margin-top:13px}
-.poem{color:#374444;font-size:14px;line-height:2;letter-spacing:1.3px;text-align:center;white-space:pre-line;margin:24px 0}
+#paper{margin:0 auto;background:#fff;width:min(100%,447px);padding:16px;font:16px/1.6 "Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;color:#3e3e3e;overflow-wrap:anywhere;box-shadow:0 5px 24px #1e30370d,0 1px 3px #29413c0c;min-height:400px;border-radius:10px}
+#paper img{display:inline-block;max-width:100%;width:100%;height:auto;vertical-align:middle}
+#paper h2{margin:0 0 14px}
+#paper section{min-width:0}
+#paper [data-component="code-snippet-module"]{display:contents}
+#paper [data-component^="header/tb-"]{display:flex;align-items:center;gap:12px}
+#paper .scheduleIcon{color:#ac0c0c;width:22px;height:22px}
+#paper [data-component="layout/fixed"]>section{display:inline-block;vertical-align:middle}
+#paper [data-component] ol{padding-inline-start:1.6em}
+#paper a{color:#2758a9}
+#paper .photoSlot{padding:14px 8px;border:1px dashed #ccd3d7;background:#fafbfb;color:#536462;text-align:center;font-size:13px;line-height:1.7}
+#paper .photoSlot svg{margin-right:6px}
+#paper .photoSlot p{font-size:12px;color:#748183}
+#paper [data-fixed=credit]{white-space:pre-wrap}
 .prose{font-size:14px;line-height:1.95;white-space:pre-wrap;margin:14px 0;text-align:justify;letter-spacing:1.4px;color:#454f50;overflow-wrap:anywhere}
 .prose p{text-indent:2em}
-.cap{display:flex;align-items:center;gap:12px;justify-content:center;margin:26px 0 13px;color:var(--accent);font-weight:650;font-size:16px;letter-spacing:2px}
-.cap:before,.cap:after{content:"";height:1px;background:currentColor;opacity:.6;width:31px}
-.slot{padding:15px 14px;border-radius:6px;border:1px dashed #cdd5d6;text-align:center;margin:13px 0;color:#536462;background:#fafbfb;line-height:1.8}
-.slot p{font-size:12px;margin-top:3px;color:#748183}
-.slot svg{margin-right:5px}.end{text-align:center;letter-spacing:4px;font:600 13px/3 Georgia;color:var(--accent)}
+
 .credit{font-size:12px;color:#778082;margin:13px 0 4px;line-height:2}
 dialog{border:1px solid #dbdfdf;box-shadow:0 18px 70px #10232226;border-radius:15px;width:min(560px,93vw);padding:24px 27px;max-height:90dvh;color:var(--fg)}
 dialog::backdrop{background:#13232859;backdrop-filter:blur(2px)}

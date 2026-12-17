@@ -14,7 +14,7 @@ const env={live:false,location:{origin:site},AbortSignal,TextDecoderStream,setTi
   assert.equal(options.credentials,'omit');
   if(url===local+'/connect'){
    if(!connections++)throw Error('local program is cold');
-   return Response.json({service:'jygw-studio',codex:true,account:true,ticket});
+   return Response.json({service:'jygw-studio',nativeLayouts:1,codex:true,account:true,ticket});
   }
   assert.equal(url,local+'/generate');
   assert.equal(options.headers['X-Local-Token'],ticket);
@@ -27,8 +27,15 @@ function testSelection(){
  // Run the rendered page offline, with only the DOM operations used during file selection.
  const html=fs.readFileSync(process.argv.includes('--stdin')?0:__dirname+'/../docs/index.html','utf8');
  const fields={};
- const get=id=>fields[id]??={style:{},dataset:{},addEventListener(){}};
- const page={document:{hidden:true,getElementById:get,querySelectorAll:()=>[],addEventListener(){},
+ const get=id=>fields[id]??={style:{},dataset:{},addEventListener(){},
+  replaceChildren(tree){this.innerHTML=tree.credit.innerHTML}};
+ const createElement=name=>{
+  assert.equal(name,'template');
+  const credit={dataset:{fixed:'credit'}};
+  return {content:{credit,querySelectorAll:selector=>selector==='[data-fixed]'?[credit]:[]},
+          set innerHTML(markup){assert.match(markup,/data-fixed="credit"/)}};
+ };
+ const page={document:{hidden:true,createElement,getElementById:get,querySelectorAll:()=>[],addEventListener(){},
                        documentElement:{style:{setProperty(){}}}},
              location:{origin:site},window:{},setTimeout(){},clearTimeout(){},setInterval(){}};
  const choose=vm.runInNewContext(html.split('<script>')[1].split('</script>')[0]+';chooseAgent',page);
@@ -66,8 +73,9 @@ function testSelection(){
 }
 async function test(){
  testSelection();
- const ready={codex:false,workbuddy:true,workbuddyMode:'desktop-skill-v1',workbuddySkill:true,account:true};
+ const ready={nativeLayouts:1,codex:false,workbuddy:true,workbuddyMode:'desktop-skill-v1',workbuddySkill:true,account:true};
  api.checkAgent(ready,'workbuddy');
+ assert.throws(()=>api.checkAgent({account:true,codex:true},'codex'),/新版秀米组件/);
  assert.throws(()=>api.checkAgent({workbuddy:true,account:true},'workbuddy'),/版本较旧/);
  assert.throws(()=>api.checkAgent({...ready,workbuddySkill:false},'workbuddy'),/下载写稿技能/);
  assert.throws(()=>api.checkAgent({codex:true,account:true},'workbuddy'),/版本较旧/);

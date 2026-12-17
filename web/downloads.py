@@ -13,7 +13,7 @@ RUNTIME = (
     'frontend/index.html', 'frontend/style.css', 'frontend/transfer.js',
     'frontend/direct.js', 'frontend/app.js',
     'web/author.py', 'web/catalog.json', 'web/emphasis.py', 'web/images.json',
-    'web/install_workbuddy.py', 'web/native.json', 'web/native.py',
+    'web/install_workbuddy.py', 'web/layouts.json', 'web/layouts.py', 'web/preview.py', 'web/native.json', 'web/native.py',
     'web/register_link.py', 'web/render.py', 'web/server.py', 'web/setup_account.py',
     'web/shared_text.py', 'web/workbuddy.py', 'web/downloads.py',
     'xiumi_writer/__init__.py', 'xiumi_writer/browser.py', 'xiumi_writer/config.py',
@@ -32,7 +32,7 @@ def archive(files):
             if path.is_symlink() or not path.resolve().is_relative_to(ROOT):
                 raise ValueError(source)
             content = path.read_bytes()
-            if path.suffix not in ('.gif', '.webp'):
+            if path.suffix not in ('.gif', '.webp', '.png'):
                 content = content.replace(b'\r\n', b'\n')
                 if path.suffix in ('.cmd', '.bat'):
                     content = content.replace(b'\n', b'\r\n')
@@ -45,7 +45,8 @@ def skill_zip():
 
 
 def windows_zip():
-    files = list(RUNTIME)
+    from preview import DECOR
+    files = list(RUNTIME) + ['frontend/assets/' + name for name in DECOR]
     images = json.loads((ROOT / 'web/images.json').read_text('utf-8'))
     brand = json.loads((ROOT / 'web/catalog.json').read_text('utf-8'))['brand']
     for name in images:
