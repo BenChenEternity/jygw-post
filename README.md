@@ -1,6 +1,10 @@
 # 力工推文工作台
 
-[打开网页工作台](https://bencheneternity.github.io/jygw-post/) · [下载项目](https://github.com/BenChenEternity/jygw-post/archive/refs/heads/main.zip) · [编辑共享文案](https://github.com/BenChenEternity/jygw-post/edit/main/config/fixed-text.json) · [查看写稿规则](config/writing-rules.md)
+[打开网页工作台](https://bencheneternity.github.io/jygw-post/) · [下载 WorkBuddy 写稿技能](https://bencheneternity.github.io/jygw-post/jygw-draft.zip) · [下载 Windows 排版助手](https://bencheneternity.github.io/jygw-post/jygw-windows.zip) · [编辑共享文案](https://github.com/BenChenEternity/jygw-post/edit/main/config/fixed-text.json) · [查看写稿规则](config/writing-rules.md)
+
+**新电脑只需下载排版助手。** 完整解压到固定目录，双击「首次配置.cmd」。选择同时安装 WorkBuddy 技能即可，无需再下载技能包。安装需要 Python 3.11 或更高版本、Edge 或 Chrome，并会联网安装所需的 Python 依赖。
+
+**已有新版排版助手，只缺技能时**，在网页选择「WorkBuddy 桌面版」，点「下载写稿技能」。在 WorkBuddy 打开「专家·技能·连接器 → 技能 → 添加技能 → 上传技能」，选择下载的 `jygw-draft.zip`，无需解压。参见[腾讯技能导入说明](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market)。技能负责撰稿选图，网页唤起、材料处理与秀米建稿由排版助手完成。
 
 ## 生成一篇秀米草稿
 
@@ -9,11 +13,11 @@
 3. 点击「生成到秀米」。若浏览器询问，请允许打开本机排版程序及连接本机。选择 WorkBuddy 桌面版时，再点「复制口令并打开 WorkBuddy」，在新对话里按 Ctrl+V 并发送。选用的工具会识别嘉宾、撰稿和选图。两种工具共用模板、前言、署名和秀米排版程序。页面显示进度，并在保存前展示排版预览。写稿失败时会停止，不会把材料转交给另一种工具。
 4. 排版程序按原生组件新建图文。秀米返回独立的新稿编号后，网页显示「✓ 已保存到秀米草稿」，不再重新打开草稿逐字段比对。点「打开秀米新稿」核对封面、排版、事实、照片、时间、报名二维码和署名。只保存草稿，不发布、群发或覆盖已有稿件。连接中断时先查看「我的秀米」，避免重复创建。
 
-## Windows 首次配置
+## Windows 手动配置
 
-网页托管在 GitHub Pages。生成草稿由当前电脑的排版程序完成，无需自建云服务器或浏览器插件。按需准备一种写稿工具即可。
+已运行「首次配置.cmd」的用户可以跳过本节。网页托管在 GitHub Pages。生成草稿由当前电脑的排版程序完成，无需自建云服务器或浏览器插件。按需准备一种写稿工具即可。
 
-1. 解压项目到固定目录，准备 Python 3.11 或更新版本、Edge 或 Chrome。选择 Codex 时登录本机 Codex，使用 WorkBuddy 时按下方说明配置。
+1. 解压排版助手或[完整项目](https://github.com/BenChenEternity/jygw-post/archive/refs/heads/main.zip)到固定目录，准备 Python 3.11 或更新版本、Edge 或 Chrome。选择 Codex 时登录本机 Codex，使用 WorkBuddy 时按下方说明配置。
 2. 运行「配置秀米账号.cmd」，账号由当前 Windows 用户加密保存在本机。已有配置的电脑可以沿用。
 3. 运行一次「启动工作台.cmd」准备项目本地环境。首次运行会在项目目录中创建虚拟环境并安装依赖。已准备好环境时可以跳过。
 4. 运行一次「启用网页唤起.cmd」，为当前用户注册专用启动链接。之后直接从在线工作台点「生成到秀米」。此链接只启动当前目录的排版程序，不接受外部命令或材料，不随系统启动。按需启动的进程在任务完成后空闲约 20 分钟退出。
@@ -23,10 +27,10 @@
 
 ## 使用 WorkBuddy 桌面版
 
-首次使用时，登录 Windows 版 WorkBuddy。准备好本项目的 Python 环境后，双击「安装力工写稿技能.cmd」。它将[写稿技能](workbuddy/jygw-draft/SKILL.md)添加到当前用户的 WorkBuddy 个人技能目录。遇到内容不同的同名技能会停止并提示。若桌面版尚未识别技能，请重新打开 WorkBuddy。无需安装腾讯 CLI 或另外登录。工作台不会读取 WorkBuddy 的密码或令牌。
+登录 Windows 版 WorkBuddy，确认「已安装」中已启用 `jygw-draft`。可直接导入网页提供的 ZIP，也可以双击排版助手内的「安装力工写稿技能.cmd」。选择一种方式即可。脚本仅将[写稿技能](workbuddy/jygw-draft/SKILL.md)添加到当前用户的个人技能目录，遇到内容不同的同名技能会停止并提示。若桌面版尚未识别技能，请重新打开 WorkBuddy。无需安装腾讯 CLI 或另外登录。工作台不会读取 WorkBuddy 的密码或令牌。
 
 1. 网页选择「WorkBuddy 桌面版」，添加材料后点「生成到秀米」。页面出现本次写稿口令后，点「复制口令并打开 WorkBuddy」。若浏览器不允许复制，请手动复制框内文字。
-2. 在 WorkBuddy 新建任务，按 Ctrl+V 粘贴口令，按回车发送。无需下载、上传任务包或粘贴稿件。若桌面版询问文件权限，请核对任务码，只允许读写本次任务目录。
+2. 在 WorkBuddy 新建任务，按 Ctrl+V 粘贴口令，按回车发送。通过 ZIP 导入时，口令会附带本次任务文件的本机路径。无需下载、上传任务包或粘贴稿件。若桌面版询问文件权限，请核对任务码，只允许读写本次任务目录。
 3. 保持网页打开，工作台收到稿件后会校验任务码、模块和配图编号，自动排版并新建秀米草稿。口令有效期为 15 分钟。「取消等待」会停止本次建稿。若 WorkBuddy 已经开始处理，需在桌面版另行停止。
 
 本机排版程序在 `%LOCALAPPDATA%\JygwDrafts\任务码` 中暂存本次写作要求、提取的文字、文件名、图片缩略图和返回稿件。收到结果、取消或超时后会清理本次交换文件。WorkBuddy 自身的对话记录和模型用量请在桌面版查看。
@@ -67,6 +71,6 @@ python -m venv .venv
 .\.venv\Scripts\python.exe tests/verify_emphasis.py
 ```
 
-修改页面、模板、固定素材或内置默认值后运行 `python web/render.py`，提交导出的 `docs/index.html`。GitHub Pages 使用 main 分支的 /docs 目录。另一个导出文件「力工推文模板库.html」可直接双击使用。仅开发时运行 JavaScript 测试需要 Node.js 20 或以上版本。执行 `python web/server.py --no-open` 可只启动本机服务。
+修改页面、技能、模板、固定素材或本机排版代码后运行 `python web/render.py`，提交导出的 `docs/index.html`、`docs/jygw-draft.zip` 和 `docs/jygw-windows.zip`。GitHub Pages 使用 main 分支的 /docs 目录。另一个导出文件「力工推文模板库.html」可直接双击使用。仅开发时运行 JavaScript 测试需要 Node.js 20 或以上版本。执行 `python web/server.py --no-open` 可只启动本机服务。
 
 已有完整 Word 稿件时，可用 `run_cli.bat` 运行独立的 Word 排版命令。命令参数见 `python main.py --help`，使用 `--parse-only` 可以仅检查文档。命令行的稿件输出位于 `output/`，请勿提交到仓库。

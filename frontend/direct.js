@@ -12,8 +12,16 @@ function checkAgent(info,agent){
  if(!Object.hasOwn(agents,agent))throw Error('请选择 Codex 或 WorkBuddy。');
  if(agent==='workbuddy'&&info.workbuddyMode!==desktopMode)throw Error('本机排版程序版本较旧，无法使用桌面技能。请更新并重启本机工作台。');
  if(!info[agent])throw Error('本机未找到 '+agents[agent]+' 的写稿工具，请检查安装。');
- if(agent==='workbuddy'&&!info.workbuddySkill)throw Error('请运行项目中的「安装力工写稿技能.cmd」，再使用 WorkBuddy 桌面版。');
- if(!info.account)throw Error('请在本机项目中运行「配置秀米账号.cmd」，完成首次配置后再生成。');
+ if(agent==='workbuddy'&&!info.workbuddySkill)throw Error('请点击「下载写稿技能」，在 WorkBuddy 里通过「添加技能 → 上传技能」导入 ZIP。');
+ if(!info.account)throw Error('请在排版助手目录中运行「配置秀米账号.cmd」，完成首次配置后再生成。');
+}
+
+function desktopPhrase({code,requestPath}){
+ const phrase='力工写稿 '+code;
+ if(requestPath===undefined)return phrase;
+ if(typeof requestPath!=='string'||!/^[A-Za-z]:\/(?:[^\\\/:\x00-\x1f"<>|?*]+\/)*JygwDrafts\/[0-9A-F]{8}\/request\.md$/.test(requestPath)||
+    !requestPath.endsWith('/'+code+'/request.md')||/\/\.{1,2}\//.test(requestPath))throw Error('本机任务路径无效，已停止。');
+ return phrase+'。本次任务文件为「'+requestPath+'」。';
 }
 
 async function desktopAction(action,key){

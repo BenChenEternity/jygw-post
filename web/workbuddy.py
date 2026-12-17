@@ -47,11 +47,21 @@ def skill_text():
     return SOURCE.read_text('utf-8').replace('%LOCALAPPDATA%/JygwDrafts', INBOX.as_posix())
 
 
-def installed():
+def skill_kind():
+    """Accept our portable ZIP and the original per-user installation."""
     try:
-        return SKILL.is_file() and SKILL.read_text('utf-8-sig') == skill_text()
+        content = SKILL.read_text('utf-8-sig').strip()
+        if content == skill_text().strip():
+            return 'local'
+        if content == SOURCE.read_text('utf-8').strip():
+            return 'portable'
     except (OSError, UnicodeError):
-        return False
+        pass
+    return None
+
+
+def installed():
+    return bool(skill_kind())
 
 
 def install():
@@ -151,15 +161,20 @@ def control(key, action):
 
 
 def write_workbuddy(root, request, shape, sheets, *, notify):
-    if not desktop_path() or not installed():
-        raise Problem('请先安装 WorkBuddy 桌面版，并运行「安装力工写稿技能.cmd」。')
+    kind = skill_kind()
+    if not desktop_path() or not kind:
+        raise Problem('请先安装 WorkBuddy 桌面版，再从网页下载并导入「力工写稿」技能。')
     key = secrets.token_urlsafe(32)
     stop = threading.Event()
     with exchange(request, shape, sheets) as (code, reply):
         with _lock:
             _pending[key] = stop
         try:
-            notify('等待 WorkBuddy 桌面版交回稿件', desktop={'code': code, 'key': key})
+            desktop = {'code': code, 'key': key}
+            if kind == 'portable':
+                # A generic SKILL.md cannot rely on file tools expanding %LOCALAPPDATA%.
+                desktop['requestPath'] = (reply.parent / 'request.md').as_posix()
+            notify('等待 WorkBuddy 桌面版交回稿件', desktop=desktop)
             deadline = time.monotonic() + TIMEOUT
             ping = time.monotonic()
             last = None

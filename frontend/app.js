@@ -88,9 +88,12 @@ const token='__SERVICE_TOKEN__', live=location.origin===loopback&&token.length>3
 const states={};let busy=false,syncing=false,revision=bundledRevision;
 let agentId='codex';
 const writerKey='jygw.writer.v1';
+$('skillFile').href=skillDownload;
+$('skillHelp').onclick=()=>$('connection').click();
 function chooseAgent(value,remember){
  if(busy||!Object.hasOwn(agents,value))return;
  agentId=value;
+ $('skillTools').hidden=value!=='workbuddy';
  for(const radio of document.querySelectorAll('input[name="agent"]'))radio.checked=radio.value===value;
  $('writerName').textContent=value==='workbuddy'?'在 WorkBuddy 桌面版发送本次口令，稿件返回后自动排版。':'Codex 撰稿选图，按模板自动排版。';
  if(remember){try{localStorage.setItem(writerKey,value)}catch{}}
@@ -183,8 +186,8 @@ function statusView(){
  (s.draft?.notices?.length?'<details><summary>有 '+s.draft.notices.length+' 项材料需要核对</summary>'+s.draft.notices.map(m=>'<div>'+esc(m)+'</div>').join('')+'</details>':'');
  if(busy&&s.desktop)showDesktop(box,s.desktop);
 }
-function showDesktop(box,{code,key}){
- const phrase='力工写稿 '+code;
+function showDesktop(box,desktop){
+ const {key}=desktop,phrase=desktopPhrase(desktop);
  box.insertAdjacentHTML('beforeend',`<div class="desktopJob">
   <p>点击下方按钮，在 WorkBuddy 新建任务，按 Ctrl+V 粘贴口令并回车发送。保持网页打开，稿件返回后会自动排版并保存到秀米草稿。</p>
   <input aria-label="本次写稿口令" id="desktopPhrase" readonly value="${esc(phrase)}">
@@ -343,11 +346,22 @@ document.addEventListener('click',e=>{
  if(d.toggle){s.disabled.has(d.toggle)?s.disabled.delete(d.toggle):s.disabled.add(d.toggle);markChange();controls();$('modules').querySelector('[data-toggle="'+d.toggle+'"]').focus({preventScroll:true})}
  if(d.removeFile!==undefined){const i=+d.removeFile,f=s.files.splice(i,1)[0];if(f.preview)URL.revokeObjectURL(f.preview);markChange();controls()}
 });
+function setupLinks(){
+ return `<section class="installBox">
+ <div class="between"><b>新电脑 · Windows 排版助手</b>
+ <a class="action" href="https://bencheneternity.github.io/jygw-post/jygw-windows.zip" download="jygw-windows.zip">${icon('save',15)}下载排版助手</a></div>
+ <p>已有排版程序可跳过。新电脑需 Python 3.11+ 和 Edge 或 Chrome。解压到固定目录，双击「首次配置.cmd」，按提示设置秀米账号和网页唤起。可同时安装写稿技能。</p>
+ <div class="between"><b>仅安装 WorkBuddy 技能</b>
+ <a class="action" href="${skillDownload}" download="jygw-draft.zip">${icon('save',15)}下载写稿技能</a></div>
+ <p>在 WorkBuddy 桌面版依次打开「专家·技能·连接器 → 技能 → 添加技能 → 上传技能」，选择 jygw-draft.zip，无需解压。已安装的用户无需重复导入。</p>
+ <p class="subtle">技能负责撰稿和选图。读取网页材料、排版和保存秀米草稿需要本机排版助手。</p>
+ </section>`;
+}
 function localOptions(fileMode){
  if(fileMode){try{wake()}catch{}}
  modal(fileMode?'在本机工作台继续':'尚未连接本机排版程序',
   '<p class="localHelp">'+(fileMode?'双击打开的 HTML 需要在本机窗口确认生成。请允许浏览器打开排版程序，启动后点击下方按钮带入所选材料。':'本期材料仍在页面上。请允许浏览器打开「力工推文工作台」并访问本机。如果浏览器阻止了连接，也可以在本机窗口继续。')+'</p>'+
-  '<p class="muted localHelp">新电脑需先在项目目录完成一次本机配置，运行「启用网页唤起.cmd」。也可直接运行「启动工作台.cmd」。</p>'+
+  setupLinks()+
   '<div class="row dialogActions"><a class="btn" href="'+wakeLink+'">启动排版程序</a><button class="btn '+(fileMode?'solid':'')+'" id="carry">带入本机窗口</button>'+
   (fileMode?'':'<button class="btn solid" id="retry">重新连接并生成</button>')+'</div>');
  $('carry').onclick=openLocalWithInputs;
@@ -362,7 +376,8 @@ $('connection').onclick=()=>{
  <li>本次使用 ${agents[agentId]} 撰稿选图，程序按模板新建图文。秀米返回新稿编号后，点击「打开秀米新稿」核对内容和排版。</li>
  </ol>
  <p class="muted">仅创建草稿，不发布、不覆盖旧稿。活动文字、文件名和图片缩略图会由所选工具的模型服务处理，选用的图片会上传到秀米。不会自动切换工具。材料与账号不会上传到 GitHub。</p>
- <p class="localHelp">请先配置秀米账号并登录所选写稿工具。${agentId==='workbuddy'?'首次使用请运行「安装力工写稿技能.cmd」。生成时复制本次口令，在 WorkBuddy 桌面版新建对话并发送。请在 15 分钟内完成。':''}网页版可用「启用网页唤起.cmd」开启按需启动。</p>
+ ${setupLinks()}
+ <p class="localHelp">请先登录所选写稿工具。${agentId==='workbuddy'?'生成时复制口令，在 WorkBuddy 桌面版新建对话并发送。请在 15 分钟内完成。':''}</p>
  <p class="localHelp" role="status" id="diagnosis"></p>
  <div class="row dialogActions"><a class="action" target="_blank" rel="noreferrer" href="https://github.com/BenChenEternity/jygw-post#readme">查看配置说明 ↗</a><button class="btn" id="check">检测本机连接</button></div>`);
  const check=$('check'),box=$('diagnosis');

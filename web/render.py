@@ -2,6 +2,7 @@
 import base64
 import json
 from pathlib import Path
+from downloads import skill_zip
 from emphasis import COLORS
 from shared_text import CATALOG, EDIT_URL, FILE, REPO, BRANCH, decode
 
@@ -20,6 +21,7 @@ def render(config, token=''):
         data = (FRONTEND / 'assets' / (name + '.' + ext)).read_bytes()
         assets[name] = f'data:image/{ext};base64,' + base64.b64encode(data).decode('ascii')
     variables = {
+        'skillDownload': 'data:application/zip;base64,' + base64.b64encode(skill_zip()).decode('ascii'),
         'templates': config['templates'],
         'bundledRevision': config['revision'],
         'columns': CATALOG['columns'],
@@ -41,7 +43,10 @@ def render(config, token=''):
 
 
 if __name__ == '__main__':
+    from downloads import windows_zip
     page = render(decode((ROOT / FILE).read_bytes()))
     (ROOT / 'docs').mkdir(exist_ok=True)
+    (ROOT / 'docs/jygw-draft.zip').write_bytes(skill_zip())
+    (ROOT / 'docs/jygw-windows.zip').write_bytes(windows_zip())
     for destination in (ROOT / 'docs/index.html', ROOT / '力工推文模板库.html'):
         destination.write_text(page, encoding='utf-8', newline='\n')

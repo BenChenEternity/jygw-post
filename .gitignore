@@ -18,6 +18,8 @@ build/
 JygwStudio/
 *.whl
 *.zip
+!docs/jygw-draft.zip
+!docs/jygw-windows.zip
 *.log
 *.tmp
 *.dat

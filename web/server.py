@@ -189,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get('workbuddyMode')!='desktop-skill-v1':
                     raise Problem('请刷新网页后使用 WorkBuddy 桌面版。')
                 if not workbuddy.desktop_path():raise Problem('未检测到 WorkBuddy 桌面版。')
-                if not workbuddy.installed():raise Problem('请运行「安装力工写稿技能.cmd」完成一次性安装。')
+                if not workbuddy.installed():raise Problem('请从网页下载写稿技能，在 WorkBuddy 的「添加技能」中上传 ZIP。')
             if not credentials_path().is_file():raise Problem('请先运行「配置秀米账号.cmd」保存本机秀米账号。')
             emit('正在同步 GitHub 固定文案和署名')
             snapshot={**TEXTS.refresh(force=True)}

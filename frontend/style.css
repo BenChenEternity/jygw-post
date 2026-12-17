@@ -105,6 +105,12 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 .instructions{padding-left:20px;line-height:1.8}
 .instructions li+li{margin-top:8px}
 .materialsHead{margin:19px 0 10px;flex-wrap:wrap;gap:8px}
+#skillTools:not([hidden]){display:flex;align-items:center;justify-content:flex-end;gap:6px 14px;flex-wrap:wrap;margin:0 0 12px}
+#skillTools .action,.installBox .action{font-size:13px;gap:5px;font-weight:600}
+.installBox{font-size:13px;line-height:1.75;border-radius:10px;background:#f5f8f7;margin-top:16px;padding:14px 16px}
+.installBox .between{flex-wrap:wrap;gap:4px 12px}
+.installBox p{margin-top:5px;color:#536360}
+.installBox p+.between{margin-top:12px;padding-top:12px;border-top:1px solid #dce6e1}
 .writerChoice{gap:9px}
 .writerChoice .segments{display:flex;gap:2px}
 .writerChoice label{cursor:pointer;position:relative}

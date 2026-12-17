@@ -11,6 +11,7 @@ if errorlevel 1 (
     "%PYEXE%" -m pip install -r requirements.txt
     if errorlevel 1 goto :failed
 )
+if /i "%~1"=="--prepare-only" exit /b 0
 if not defined JYGW_CODEX for /f "delims=" %%I in ('powershell.exe -NoProfile -NonInteractive -Command "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation"') do if exist "%%I\app\resources\codex.exe" set "JYGW_CODEX=%%I\app\resources\codex.exe"
 "%PYEXE%" -X utf8 -B web\server.py %*
 if errorlevel 1 goto :failed

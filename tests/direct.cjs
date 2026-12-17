@@ -22,7 +22,7 @@ const env={live:false,location:{origin:site},AbortSignal,TextDecoderStream,setTi
   posts++;
   return new Response(events.map(e=>JSON.stringify(e)).join('\n'));
  }};
-const api=vm.runInNewContext(code+';({connect,writeDraft,checkAgent,desktopAction})',env);
+const api=vm.runInNewContext(code+';({connect,writeDraft,checkAgent,desktopAction,desktopPhrase})',env);
 function testSelection(){
  // Run the rendered page offline, with only the DOM operations used during file selection.
  const html=fs.readFileSync(process.argv.includes('--stdin')?0:__dirname+'/../docs/index.html','utf8');
@@ -31,7 +31,12 @@ function testSelection(){
  const page={document:{hidden:true,getElementById:get,querySelectorAll:()=>[],addEventListener(){},
                        documentElement:{style:{setProperty(){}}}},
              location:{origin:site},window:{},setTimeout(){},clearTimeout(){},setInterval(){}};
- vm.runInNewContext(html.split('<script>')[1].split('</script>')[0],page);
+ const choose=vm.runInNewContext(html.split('<script>')[1].split('</script>')[0]+';chooseAgent',page);
+ choose('workbuddy',false);
+ assert.equal(fields.skillTools.hidden,false);
+ assert.match(fields.skillFile.href,/^data:application\/zip;base64,UEs/);
+ choose('codex',false);
+ assert.equal(fields.skillTools.hidden,true);
  const pick=(size,name='测试.docx')=>{
   fields.files.files=[{name,size,lastModified:1}];
   fields.files.onchange();
@@ -61,7 +66,7 @@ async function test(){
  const ready={codex:false,workbuddy:true,workbuddyMode:'desktop-skill-v1',workbuddySkill:true,account:true};
  api.checkAgent(ready,'workbuddy');
  assert.throws(()=>api.checkAgent({workbuddy:true,account:true},'workbuddy'),/版本较旧/);
- assert.throws(()=>api.checkAgent({...ready,workbuddySkill:false},'workbuddy'),/安装力工写稿技能/);
+ assert.throws(()=>api.checkAgent({...ready,workbuddySkill:false},'workbuddy'),/下载写稿技能/);
  assert.throws(()=>api.checkAgent({codex:true,account:true},'workbuddy'),/版本较旧/);
  assert.throws(()=>api.checkAgent({...ready,workbuddy:false},'workbuddy'),/未找到 WorkBuddy/);
  assert.throws(()=>api.checkAgent({workbuddy:true,codex:false,account:true},'codex'),/未找到 Codex/);
@@ -87,6 +92,12 @@ async function test(){
  events=[{created:true,saved:'https://example.org/'}];
  await assert.rejects(run,/链接异常/);
  const desktop={key:'k'.repeat(43),code:'12AF89C0'};
+ assert.equal(api.desktopPhrase(desktop),'力工写稿 12AF89C0');
+ const requestPath='D:/本地资料/JygwDrafts/12AF89C0/request.md';
+ assert.ok(api.desktopPhrase({...desktop,requestPath}).includes(requestPath));
+ for(const p of ['https://example.org/',requestPath.replace('12AF89C0','FFFFFFFF'),requestPath+'/../other']){
+  assert.throws(()=>api.desktopPhrase({...desktop,requestPath:p}),/任务路径无效/);
+ }
  const received=[];
  events=[{desktop},{heartbeat:true},{verified:true,saved:draft}];
  await api.writeDraft(key,{notes:'测试材料',agent:'workbuddy'},e=>received.push(e));
