@@ -42,6 +42,33 @@ def shape(row):
     return (row['_comp']['tplId'],tuple((k,tuple(map(shape,v['items']))) for k,v in row.items() if k.startswith('col')))
 
 
+@pytest.mark.parametrize('key,cover',[
+    ('yl1','098d6328'),('yl2','098d6328'),('gz1','c1647f0c'),('gz2','c1647f0c'),
+    ('yh1','559ac9a5'),('qc1','93f300b6'),('qc2','93f300b6'),('hj1','455bc3f1'),
+    ('lf1','db6fe334'),('pt1','396e4f4a'),
+])
+def test_draft_cover_is_independent_of_first_body_image(key,cover):
+    field = next(i for i,(role,_,_) in author.sections(author.templates[key]).items()
+                 if role not in ('固定','选图'))
+    plan = native.prepare(dict(template=key,enabled=[field]),
+                          dict(title='本期稿件',sections={field:[entry('测试材料')]}),{},'')
+    class DraftOnly:
+        def login(self): pass
+        def upload_images(self,doc):
+            assert not doc['blocks']
+            return {}
+        def save_new_draft(self,data,source):
+            assert data['cover']==native.fixed[cover]
+            rows=data['cubes'][0]['pages'][0]['layers'][0]['comps']['items']
+            assert rows[0]['img1']['src']==native.fixed['396e4f4a']
+            if key=='yl2':
+                assert data['cover'] not in str(rows)
+            elif key!='pt1':
+                assert rows[1]['img1']['src']==data['cover']
+            return {'show_id':12345},data
+    assert '12345' in native.save(plan,{},lambda *args:None,DraftOnly(),verify_content=False)
+
+
 @pytest.mark.parametrize('key', SAMPLES)
 def test_full_template_and_each_module_separately(key):
     source = author.templates[key]

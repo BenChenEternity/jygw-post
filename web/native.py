@@ -102,9 +102,13 @@ def normalize_entry(row, key, role, block):
     return e
 
 
+def column_for(key):
+    return next(c for c in catalog['columns'] if key.startswith(c['key']))
+
+
 def prepare(payload, result, photos, source,editions=None,*,include_credit=True):
     key,t,fields=selection(payload,editions)
-    col=next(c for c in catalog['columns'] if key.startswith(c['key']))
+    col=column_for(key)
     title=MARK.sub(r'\1',result.get('title','').strip())
     if not title or len(title)>150:raise Problem('标题缺失或过长，未写入秀米。')
     notices=[str(s)[:300] for s in result.get('notices',[])][:40]
@@ -229,7 +233,9 @@ def native_list(item):
 def article(plan,urls):
     data=deepcopy(native['shell'])
     data['$appendix']={name:{} for name in ('yzkFontFaces','formulas','fragments','autoCompose')}
-    data.update(title=plan['title'],desc=plan['summary'],cover=fixed[catalog['brand']])
+    # noTheme controls only the body. A review still uses its column's cover in My Xiumi.
+    cover = column_for(plan['key'])['theme'] or catalog['brand']
+    data.update(title=plan['title'],desc=plan['summary'],cover=fixed[cover])
     page=data['cubes'][0]['pages'][0]
     page['_comp']['style']=deepcopy(catalog['templates'][plan['key']]['pageStyle'])
     rows=page['layers'][0]['comps']['items']

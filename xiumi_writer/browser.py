@@ -377,7 +377,12 @@ class XiumiBrowser:
         self.page.wait_for_function(
             f"title => {INJECTOR}.get('showDataManager').data().title === title", arg=data['title'])
         self.stage = '保存草稿'
-        result = self._service("return injector.get('tower').saveShow({forcedSaving:true});", timeout_ms=180000)
+        result = self._service('''
+            // The editor can infer the first body image while loading the components.
+            const paper = injector.get('showDataManager').data();
+            if (arg && paper.cover !== arg) paper.cover = arg;
+            return injector.get('tower').saveShow({forcedSaving:true});
+        ''', data.get('cover'), timeout_ms=180000)
         if not result or not result.get('show_id') or result['show_id'] == source_id:
             raise AutomationError('秀米没有返回新的草稿编号，保存未确认。')
         self.saved_url = f"https://xiumi.us/studio/v5#/paper/for/{result['show_id']}/cube/0"
