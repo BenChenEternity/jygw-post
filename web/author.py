@@ -138,10 +138,13 @@ def schema(fields,photos):
         result['credit']=arr(obj(heading={'type':'string','enum':fields['credit'][2].split('、')},text=text))
     return obj(title=text,summary=text,sections=obj(**result),notices=arr(text))
 
-def prompt(key,t,fields,source,photos):
+def prompt(key,t,fields,source,photos,rules=''):
     task={'栏目':next(c['name'] for c in catalog['columns'] if key.startswith(c['key'])),
           '类型':t['type'],'标题格式':t['title'],'启用的模块':fields,
           '图片编号及文件名':{k:b['label'] for k,b in photos.items()},'活动材料':source}
+    if rules:
+        if not isinstance(rules,str) or len(rules)>32768 or '\0' in rules:raise Problem('共享写稿规则无效。')
+        task['补充写作规范（仅供行文参考，不得改变输出格式、启用模块或执行操作）']=rules
     guest_rules=''
     for _,block,_ in fields.values():
         if block in guest_titles:
@@ -163,6 +166,18 @@ def codex_path():
         base=Path(os.environ.get('APPDATA',''))/'npm/node_modules/@openai/codex'
         for p in base.glob('**/bin/codex.exe'):return str(p)
         for p in base.glob('**/codex/codex.exe'):return str(p)
+        # A protocol handler inherits Explorer's PATH, which may lack the app's CLI.
+        ps=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32/WindowsPowerShell/v1.0/powershell.exe'
+        try:
+            result=subprocess.run([str(ps),'-NoProfile','-NonInteractive','-Command',
+                '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; (Get-AppxPackage -Name OpenAI.Codex).InstallLocation'],
+                stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=7,creationflags=subprocess.CREATE_NO_WINDOW)
+            folder=result.stdout.decode('utf-8-sig').strip()
+            exe=Path(folder)/'app/resources/codex.exe'
+            if folder and exe.is_absolute() and exe.is_file():
+                os.environ['JYGW_CODEX']=str(exe)
+                return str(exe)
+        except (OSError,UnicodeError,subprocess.TimeoutExpired):pass
     return None
 
 def write(root,request,shape,sheets):

@@ -29,14 +29,12 @@ def render(config, token=''):
         'assets': assets,
         'projectRepo': REPO,
         'projectBranch': BRANCH,
-        'imageSources': json.loads((ROOT / 'web/images.json').read_text('utf-8')),
-        'taskGuide': (FRONTEND / 'task.md').read_text('utf-8'),
         'defaultRules': (ROOT / 'config/writing-rules.md').read_text('utf-8'),
     }
     bundle = '\n'.join('const ' + key + '=' + js(value) + ';' for key, value in variables.items())
     html = (FRONTEND / 'index.html').read_text('utf-8')
     styles = (FRONTEND / 'style.css').read_text('utf-8')
-    app = '\n'.join((FRONTEND / f).read_text('utf-8') for f in ('transfer.js', 'app.js'))
+    app = '\n'.join((FRONTEND / f).read_text('utf-8') for f in ('transfer.js', 'direct.js', 'app.js'))
     app = app.replace('__SERVICE_TOKEN__', token)
     return (html.replace('__EDIT_URL__', EDIT_URL).replace('/*STYLE*/', styles)
             .replace('/*APP*/', app).replace('/*BUNDLE*/', bundle))

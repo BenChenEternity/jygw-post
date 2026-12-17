@@ -3,12 +3,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src data: blob:; connect-src 'self' https://raw.githubusercontent.com https://api.github.com; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src data: blob:; connect-src 'self' http://127.0.0.1:51871 https://raw.githubusercontent.com https://api.github.com; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <title>力工推文工作台 · 生成秀米草稿</title>
 <style>/*STYLE*/</style>
 <header class="bar between">
  <div class="logo row"><span class="mark"><svg width="26" height="26" viewBox="0 0 24 24"><path d="m3 17 9 4 9-4M3 12l9 4 9-4M3 7l9-4 9 4-9 4Z"/></svg></span>力工推文工作台<span class="crumb">图文制作</span></div>
- <div class="row"><button id="connection" class="subtle">使用说明</button><button id="direct" class="btn" hidden>本机直连</button><button class="btn solid" id="send">生成任务包</button></div>
+ <div class="row"><button id="connection" class="subtle">使用说明</button><button class="btn solid" id="send">生成到秀米</button></div>
 </header>
 <main>
  <aside><h2>栏目模板</h2><nav id="nav" aria-label="选择栏目"></nav>
@@ -32,8 +32,7 @@
  <button id="drop"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg><b>拖入材料，或点击选择文件</b><small>Word、PDF、PPTX、文本、照片、海报和二维码</small></button>
  <div id="fileList"></div><div id="fileSum" class="subtle"></div>
  <textarea maxlength="18000" id="notes" rows="2" aria-label="活动说明" placeholder="也可以直接粘贴活动通知、会议纪要、署名或写稿要求…"></textarea>
- <p class="subtle" style="margin-top:7px">材料在此浏览器内打包。下载 ZIP 后，交给 Codex 或 WorkBuddy 确认执行。</p>
- <div id="transferInfo" hidden></div>
+ <p class="subtle" style="margin-top:7px">本机 Codex 自动撰稿、选图和排版。仅新建秀米草稿，不发布。</p>
  <section id="modules" class="part"></section>
  </div></section>
 

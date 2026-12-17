@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const [page, config] = process.argv.slice(2);
 const raw = fs.readFileSync(config, 'utf8');
-const js = fs.readFileSync(page, 'utf8').split('<script>')[1].split('const icons=')[0];
+const js = fs.readFileSync(page, 'utf8').split('<script>')[1].split('const icons=')[0]+fs.readFileSync(__dirname+'/legacy-fixture.js','utf8');
 const storage = new Map();
 const env = {Blob, TextEncoder, TextDecoder, atob, AbortSignal, crypto:require('node:crypto').webcrypto,
   localStorage:{setItem:(k,v)=>storage.set(k,v),getItem:k=>storage.get(k)},

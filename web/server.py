@@ -1,11 +1,12 @@
 """Local-only web surface for the existing JYGW writer."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import base64,json,os,secrets,sys,tempfile,threading,webbrowser
+import base64,json,os,secrets,sys,tempfile,threading,time,webbrowser
 
 BASE=Path(__file__).resolve().parent
 ROOT=BASE.parent
 sys.path.insert(0,str(ROOT))
+sys.path.insert(0,str(BASE))
 from xiumi_writer.config import credentials_path,load_credentials
 from xiumi_writer.browser import XiumiBrowser
 from author import Problem,selection,collect,contacts,write,schema,prompt,codex_path
@@ -18,7 +19,29 @@ TOKEN=secrets.token_urlsafe(32)
 PAGE=render(TEXTS.default,TOKEN).encode('utf-8')
 ADDRESS='127.0.0.1:51871'
 ORIGIN='http://'+ADDRESS
+SITE='https://bencheneternity.github.io'
 LIMIT=172*1024*1024
+TICKETS={}
+TICKET_LOCK=threading.Lock()
+IDLE_SECONDS=20*60
+
+
+def issue_ticket():
+    # The public site never receives the reusable token embedded in the local page.
+    with TICKET_LOCK:
+        now=time.monotonic()
+        for k in list(TICKETS):
+            if TICKETS[k]<=now:del TICKETS[k]
+        if len(TICKETS)>=32:del TICKETS[next(iter(TICKETS))]
+        key=secrets.token_urlsafe(32)
+        TICKETS[key]=now+180
+        return key
+
+
+def authorize(origin,key):
+    if origin==ORIGIN:return bool(key and key==TOKEN)
+    if origin!=SITE or not key:return False
+    with TICKET_LOCK:return TICKETS.pop(key,0)>time.monotonic()
 
 def stream_job(data,notify,writer=write,client_factory=XiumiBrowser,credentials=load_credentials,config=None):
     editions=(config or TEXTS.default)['templates']
@@ -34,7 +57,8 @@ def stream_job(data,notify,writer=write,client_factory=XiumiBrowser,credentials=
         source,photos=collect(data,folder)
         sheets=contacts(folder,photos)
         notify(f'已整理 {len(photos)} 张图片，正在使用本地 Codex 撰稿和选图')
-        result=writer(folder,prompt(key,t,fields,source,photos),schema(fields,photos),sheets)
+        rules=(config or {}).get('rules','')
+        result=writer(folder,prompt(key,t,fields,source,photos,rules),schema(fields,photos),sheets)
         plan=prepare(data,result,photos,source,editions)
         if config and config.get('error'):
             plan['notices'].insert(0,config['error']+'，本稿采用'+config['source']+'文案，请核对前言和署名。')
@@ -64,6 +88,24 @@ def http_info():
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
+    def cors(self):
+        return (self.headers.get('Host')==ADDRESS and self.headers.get('Origin')==SITE
+                and self.path in ('/connect','/generate'))
+    def end_headers(self):
+        if self.cors():
+            self.send_header('Access-Control-Allow-Origin',SITE)
+            self.send_header('Vary','Origin')
+        super().end_headers()
+    def do_OPTIONS(self):
+        want='GET' if self.path=='/connect' else 'POST'
+        if not self.cors() or self.headers.get('Access-Control-Request-Method')!=want:
+            return self.send_error(403)
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Methods',want)
+        self.send_header('Access-Control-Allow-Headers','Content-Type, X-Local-Token, X-Jygw-Client')
+        if self.headers.get('Access-Control-Request-Private-Network')=='true':
+            self.send_header('Access-Control-Allow-Private-Network','true')
+        self.end_headers()
     def send(self,code,kind):
         self.send_response(code);self.send_header('Content-Type',kind+'; charset=utf-8')
         self.send_header('Cache-Control','no-store')
@@ -78,6 +120,10 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(PAGE)
         elif self.path=='/status':
             self.send(200,'application/json');self.wfile.write(json.dumps(http_info()).encode())
+        elif self.path=='/connect':
+            if not self.cors() or self.headers.get('X-Jygw-Client')!='direct-v1':return self.send_error(403)
+            self.send(200,'application/json')
+            self.wfile.write(json.dumps(dict(http_info(),ticket=issue_ticket())).encode())
         elif self.path in ('/fixed','/fixed?refresh=1'):
             if self.headers.get('X-Local-Token')!=TOKEN:return self.send_error(403)
             snapshot=TEXTS.refresh(force=self.path.endswith('=1'))
@@ -86,8 +132,8 @@ class Handler(BaseHTTPRequestHandler):
         else:self.send_error(404)
     def do_POST(self):
         if (self.path!='/generate' or self.headers.get('Host')!=ADDRESS
-            or self.headers.get('Origin')!=ORIGIN or self.headers.get('X-Local-Token')!=TOKEN
-            or self.headers.get_content_type()!='application/json'):return self.send_error(403)
+            or self.headers.get_content_type()!='application/json'
+            or not authorize(self.headers.get('Origin'),self.headers.get('X-Local-Token'))):return self.send_error(403)
         try:size=int(self.headers.get('Content-Length','0'))
         except ValueError:return self.send_error(400)
         if not 0<size<=LIMIT:return self.send_error(413)
@@ -99,21 +145,36 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.connection.settimeout(90)
             data=json.loads(self.rfile.read(size))
+            if not isinstance(data,dict):raise Problem('请检查提交的材料。')
             if not codex_path():raise Problem('未找到本地 Codex CLI，请在安装 Codex 后重新启动工作台。')
             if not credentials_path().is_file():raise Problem('请先运行「配置秀米账号.cmd」保存本机秀米账号。')
             emit('正在同步 GitHub 固定文案和署名')
-            snapshot=TEXTS.refresh(force=True)
-            emit('已选定本稿的固定文案版本',config=snapshot)
+            snapshot={**TEXTS.refresh(force=True)}
+            emit('已选定本稿的固定文案版本',config=dict(snapshot))
+            snapshot['rules']=data.get('rules','')
             stream_job(data,emit,config=snapshot)
         except (BrokenPipeError,ConnectionResetError):pass
         except (ValueError,Problem) as exc:emit(str(exc)[:450],error=True)
         except Exception as exc:
             print('任务停止',type(exc).__name__,flush=True)
             emit('未能完成任务。请检查文档格式、Codex 和秀米账号设置。',error=True)
-        finally:LOCK.release()
+        finally:
+            self.server.last_use=time.monotonic()
+            LOCK.release()
+
+
+class LocalServer(ThreadingHTTPServer):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.last_use=time.monotonic()
+
+    def run_on_demand(self):
+        self.timeout=2
+        while LOCK.locked() or time.monotonic()-self.last_use<IDLE_SECONDS:
+            self.handle_request()
 
 if __name__=='__main__':
-    try:server=ThreadingHTTPServer(('127.0.0.1',51871),Handler)
+    try:server=LocalServer(('127.0.0.1',51871),Handler)
     except OSError:
         from urllib.request import urlopen
         try:
@@ -121,9 +182,12 @@ if __name__=='__main__':
                 existing=json.loads(r.read(2048))
         except Exception:existing={}
         if existing.get('service')=='jygw-studio':
-            if '--no-open' not in sys.argv:webbrowser.open(ORIGIN)
+            if '--no-open' not in sys.argv and '--on-demand' not in sys.argv:webbrowser.open(ORIGIN)
             sys.exit(0)
         sys.exit('本地端口 51871 已被占用。若已启动工作台，请切回原窗口。')
+    if '--on-demand' in sys.argv:
+        with server:server.run_on_demand()
+        sys.exit(0)
     print('力工推文工作台   '+ORIGIN+'   关闭当前窗口即可停止服务。',flush=True)
     if '--no-open' not in sys.argv:webbrowser.open(ORIGIN)
     try:server.serve_forever()
