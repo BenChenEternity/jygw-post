@@ -56,7 +56,6 @@ h2{font-size:16px;font-weight:620}h3{font-size:14px;font-weight:600}
 .lineitem{border-bottom:1px solid #edf0ef;width:100%;padding:13px 1px;gap:11px;text-align:left}
 .lineitem:last-child{border-bottom:0}.lineitem:hover{background:#fafbfb}
 .lineitem span.mid{flex:1}.lineitem b{display:block;font-size:14px;font-weight:550}
-.lineitem small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .lineitem svg{color:#929da1}
 .desk{background:#f0f3f4;border-left:1px solid var(--rule);padding:0 24px 42px;position:relative;scroll-behavior:smooth}
 .previewtop{position:sticky;top:0;background:#f0f3f4f5;padding:19px 0 16px;z-index:1;max-width:398px;margin:auto}
@@ -91,38 +90,53 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 #message{visibility:hidden;position:fixed;bottom:26px;left:50%;transform:translateX(-50%);color:white;background:#183d36;padding:11px 20px;border-radius:10px;box-shadow:0 4px 12px #172b2e25;z-index:5}
 @media(max-width:1060px){main{grid-template-columns:155px minmax(370px,1.15fr) minmax(340px,1fr)}aside{padding:24px 9px 13px}.nav{padding:12px 9px;gap:8px}.nav.active:after{display:none}.nav svg{width:18px}.desk{padding:0 15px 30px}.panel{padding:23px 19px}.bar{padding:0 18px}.title{gap:5px}.foot{padding:12px 5px 0}}
 @media(max-width:880px){main{height:auto;display:block}.bar{height:60px;padding:0 13px}.logo{font-size:16px}.crumb,.foot,aside h2,.nav span,.nav svg,.nav.active:after,.hideSmall{display:none}.bar .btn{padding:7px 10px}.bar .row{gap:6px}.mark{height:30px;width:30px}.mark svg{width:21px}aside{padding:0;border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:3}nav{display:flex;overflow:auto;gap:1px;padding:7px 10px}.nav{padding:8px 13px;flex-shrink:0;width:auto;margin:0}.nav strong{font-size:14px}.panel{padding:23px 19px 32px;max-width:600px;margin:auto}.desk{border:0;padding-top:1px;overflow:visible}.previewtop{top:51px}.dateline{padding:10px}.title{gap:9px}.title span{font-size:12px}.previewtop{padding:12px 0}.nav{white-space:nowrap}.panel,.desk{scroll-margin-top:58px}}
-@media(max-width:500px){.btn svg{display:none}.btn{font-size:12px}.bar .btn{padding:6px 8px;min-height:33px}.logo{font-size:15px;letter-spacing:0}.title{display:block}.title span{font-size:13px}.dateline .subtle{max-width:150px}.tile .between{gap:0}.lock{font-size:11px}.segments button{min-width:55px}.lineitem small{font-size:12px}}
+@media(max-width:500px){.btn svg{display:none}.btn{font-size:12px}.bar .btn{padding:6px 8px;min-height:33px}.logo{font-size:15px;letter-spacing:0}.title{display:block}.title span{font-size:13px}.dateline .subtle{max-width:150px}.tile .between{gap:0}.lock{font-size:11px}.segments button{min-width:55px}}
 
 [hidden]{display:none!important}
 #send{font-size:14px;padding:10px 19px;background:var(--accent)}
 #send:disabled{opacity:.7;color:white}
-#drop{width:100%;display:grid;justify-items:center;border:1.5px dashed color-mix(in srgb,var(--accent) 40%,white);border-radius:11px;padding:19px 4px;color:var(--accent);background:color-mix(in srgb,var(--accent) 3%,white)}
-#drop:hover,#drop.hover{background:var(--wash)}
-#drop b{font-weight:600;margin:6px 0 3px;font-size:15px}
-#drop small,.fileline small{font-size:12px;color:var(--muted)}
+#send.cancel{background:var(--deep)}
+#send.cancel:not(:disabled):hover{background:#914035}
+#materials{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:22px}
+#materials>section{min-width:0;display:flex;flex-direction:column}
+.materialsHead{gap:4px;margin-bottom:9px}
+.materialsHead h2{gap:8px}
+.materialsHead .optional{font-size:12px;font-weight:400;color:var(--muted)}
+.materialsHead button{white-space:nowrap}
+#primaryInput,#supplement{flex:1 0 auto;border:1px solid #d5dddd;border-radius:10px;min-height:146px}
+#primaryInput{display:flex;flex-direction:column;align-items:flex-start}
+#materials textarea{font-size:13px;line-height:1.7;padding:11px 12px;overflow-wrap:anywhere;resize:none}
+#notes{background:transparent;border:0;flex:1 0 auto;min-height:95px}
+#primaryInput:focus-within,#primaryInput.hover,#supplement:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--wash)}
+#primaryInput.hover{background:var(--wash)}
+#materials textarea:focus{outline:0}
+#drop{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:6px;background:var(--wash);color:var(--accent);font-weight:550;font-size:13px;margin:0 10px 9px}
+#drop:hover,#primaryInput.hover #drop{background:var(--accent);color:white}
+.fileline small{font-size:12px;color:var(--muted)}
+@media(max-width:1060px){#materials{gap:10px}.materialsHead h2{gap:5px;font-size:15px}}
+@media(max-width:359px){#materials{grid-template-columns:minmax(0,1fr);gap:14px}#supplement{min-height:90px}}
 #fileList{max-height:170px;overflow:auto}
 .fileDone{color:#14825d;stroke-width:2.7}
 #fileSum:not(:empty){margin-top:6px}
 .fileline{padding:7px 4px;border-bottom:1px solid var(--rule);font-size:13px}
 .fileline span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fileline img{width:32px;height:32px;border-radius:5px;object-fit:cover}
-#notes{display:block;margin:10px 0 0;font-size:13px;min-height:62px}
 .instructions{padding-left:20px;line-height:1.8}
 .instructions li+li{margin-top:8px}
-.materialsHead{margin:19px 0 10px;flex-wrap:wrap;gap:8px}
 .accountBox .action{font-size:13px;gap:5px;font-weight:600}
 .accountBox{font-size:13px;line-height:1.75;border-radius:10px;background:#f5f8f7;margin-top:16px;padding:14px 16px}
 .accountBox .between{flex-wrap:wrap;gap:4px 12px}
 .accountBox p{margin-top:5px;color:#536360}
-.writerChoice{gap:9px}
+#sessionActions{margin-top:14px;flex-wrap:wrap;gap:16px}
+.writerState{border-top:1px solid #dfe7e4;padding-top:8px;margin-top:8px}
+.writerState span:last-child{color:#536360;font-size:12px}
+#editable>.writerChoice{display:flex;justify-content:flex-end;margin:18px 0 -7px}
 .writerChoice .segments{display:flex;gap:2px}
 .writerChoice label{cursor:pointer;position:relative}
 .writerChoice input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;margin:0;cursor:pointer}
 .writerChoice label span{display:block;color:#566565;font-size:13px;padding:5px 12px;border-radius:6px}
 .writerChoice input:checked+span{background:#fff;box-shadow:0 1px 4px #122f281a;color:var(--accent);font-weight:600}
 .writerChoice input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
-#clear{margin-top:6px;flex-shrink:0}
-@media(max-width:510px),(min-width:881px) and (max-width:1160px){.writerChoice>.subtle{display:none}.writerChoice label span{padding:5px 10px}}
 #fixedInfo{margin-top:17px;background:#f8f9f9;border:1px solid #eceeee;padding:13px 14px;border-radius:9px}
 #prefaceCard:not(:empty){padding-bottom:10px;margin-bottom:9px;border-bottom:1px solid var(--rule)}
 #prefaceCard .textclip{width:100%;margin-top:6px;overflow-wrap:anywhere}
@@ -153,9 +167,18 @@ dialog .close{line-height:1;padding:5px;color:#687373}
 .job.ok [role=status]{font-weight:600}
 .desktopJob{margin-top:10px;color:var(--fg);font-size:13px;line-height:1.75}
 .desktopJob .between{flex-wrap:wrap;gap:10px}
-.desktopJob .subtle{margin-top:8px}
+.desktopJob details.jobInstruction{padding:0 0 8px;background:none;color:inherit}
+.desktopJob summary{cursor:pointer;color:var(--accent)}
+.desktopJob .workFolder{margin:8px 0;color:#526567;overflow-wrap:anywhere}
+.desktopJob .workFolder span{user-select:all}
+.desktopJob label{display:block;font-weight:600}
+.desktopJob textarea{margin-top:4px;font-size:13px;line-height:1.6;font-weight:400;padding:8px 10px;overflow-wrap:anywhere}
 .job.fail,.job details{color:#8c4914;background:#fff5e9}
 .job details{font-size:13px;margin-top:8px;line-height:1.8;padding:6px}
+.job details.sources{background:var(--wash);color:var(--fg);padding:7px 10px}
+.sources div{padding:8px 0;border-top:1px solid var(--rule)}
+.sources .action{font-weight:600;text-align:left;white-space:normal}
+.sources small{display:block;color:var(--muted)}
 .spin{display:inline-block;height:15px;width:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rotate .85s linear infinite;vertical-align:-2px;margin-right:8px}
 @keyframes rotate{to{transform:rotate(360deg)}}
 @media(min-width:1600px){main{grid-template-columns:245px 1fr minmax(510px,38%)}.panel{padding-inline:max(4vw,calc((62vw - 1065px)/2))}}

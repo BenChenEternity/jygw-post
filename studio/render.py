@@ -5,6 +5,7 @@ from pathlib import Path
 from preview import DECOR, skeleton
 from emphasis import COLORS
 from shared_text import CATALOG, EDIT_URL, FILE, REPO, BRANCH, decode
+from departments import default_pack
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / 'frontend'
@@ -29,6 +30,7 @@ def render(config):
         'templates': config['templates'],
         'bundledRevision': config['revision'],
         'columns': CATALOG['columns'],
+        'employmentPack': default_pack(),
         'brand': CATALOG['brand'],
         'tower': '2238ff74',
         'inkColors': COLORS,
@@ -39,7 +41,7 @@ def render(config):
     }
     bundle = '\n'.join('const ' + key + '=' + js(value) + ';' for key, value in variables.items())
     html = (FRONTEND / 'index.html').read_text('utf-8')
-    styles = (FRONTEND / 'style.css').read_text('utf-8')
-    app = '\n'.join((FRONTEND / f).read_text('utf-8') for f in ('config.js', 'desktop.js', 'app.js'))
+    styles = '\n'.join((FRONTEND / f).read_text('utf-8') for f in ('style.css','library.css'))
+    app = '\n'.join((FRONTEND / f).read_text('utf-8') for f in ('config.js', 'desktop.js', 'library.js', 'editor.js', 'app.js'))
     return (html.replace('__EDIT_URL__', EDIT_URL).replace('/*STYLE*/', styles)
             .replace('/*APP*/', app).replace('/*BUNDLE*/', bundle))

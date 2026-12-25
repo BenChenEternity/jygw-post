@@ -12,7 +12,8 @@ from docx.text.run import Run
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 
-def prepare_image(data, output_dir, *, name='image', max_bytes=10 * 1024 * 1024, max_dimension=8192):
+def normalize_image(data, *, max_bytes=10 * 1024 * 1024, max_dimension=8192):
+    """Validate by content and return the same image bytes for preview and publication."""
     if max_bytes < 256 or max_dimension < 1:
         raise ValueError('图片大小限制无效')
     try:
@@ -53,6 +54,11 @@ def prepare_image(data, output_dir, *, name='image', max_bytes=10 * 1024 * 1024,
             size = image.size
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ValueError('图片内容损坏或不是支持的栅格图片') from exc
+    return payload, ext, size
+
+
+def prepare_image(data, output_dir, *, name='image', max_bytes=10 * 1024 * 1024, max_dimension=8192):
+    payload, ext, size = normalize_image(data, max_bytes=max_bytes, max_dimension=max_dimension)
     directory = Path(output_dir).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     stem = Path(name.replace('\\', '/')).stem

@@ -52,11 +52,14 @@ def build(work,dist,host_only=False):
     license_dir=work/'notices'
     license_dir.mkdir(exist_ok=True)
     for name in ['python-docx','lxml','Pillow','beautifulsoup4','soupsieve','typing_extensions',
-                 'pypdf','playwright','greenlet','pywebview']:
+                 'pypdf','playwright','greenlet','pywebview','imageio-ffmpeg']:
         d=metadata.distribution(name)
         for item in d.files or []:
             if '.dist-info/' in item.as_posix() and any(part in item.name.upper() for part in ('LICENSE','COPYING','NOTICE')):
                 shutil.copyfile(d.locate_file(item),license_dir/(name+'-'+item.name))
+    from imageio_ffmpeg import get_ffmpeg_exe
+    (license_dir/'FFmpeg.txt').write_bytes(subprocess.check_output(
+        [get_ffmpeg_exe(),'-hide_banner','-L'],stderr=subprocess.STDOUT))
     subprocess.run([sys.executable,'-m','PyInstaller','--noconfirm','--windowed','--onefile',
         '--noupx','--name',NAME,'--icon',str(icon),'--paths',str(ROOT/'studio'),'--paths',str(ROOT),
         '--workpath',str(work/'freeze'),'--specpath',str(work),'--distpath',str(dist),

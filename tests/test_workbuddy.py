@@ -4,7 +4,9 @@ from contextlib import nullcontext
 from io import BytesIO
 import base64
 import json
+import os
 import re
+import subprocess
 import sys
 
 import pytest
@@ -19,6 +21,9 @@ import workbuddy
 
 
 class LoggedIn(nullcontext):
+    def __enter__(self):
+        return self
+
     def login(self):
         pass
 
@@ -26,6 +31,41 @@ class LoggedIn(nullcontext):
 def sample(image=''):
     item = dict(heading='', text='介绍', image=image, caption='', url='')
     return dict(title='示例', summary='测试', sections={'b0': [item]}, notices=[])
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows clipboard host')
+def test_native_clipboard_validates_both_instruction_types(tmp_path):
+    """Run the actual C# validator without modifying the user's clipboard."""
+    compiler = Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    source = tmp_path/'Validate.cs'
+    source.write_text('''using System;
+using System.Text;
+class Validate {
+    static int Main() {
+        Console.InputEncoding = Encoding.UTF8;
+        return WorkBuddy.ValidInstruction(Console.In.ReadToEnd()) ? 0 : 2;
+    }
+}''', encoding='utf-8')
+    exe = tmp_path/'Validate.exe'
+    subprocess.run([str(compiler),'/nologo','/codepage:65001','/r:System.Windows.Forms.dll',
+                    '/out:'+str(exe),str(ROOT/'desktop/WorkBuddy.cs'),str(source)],check=True)
+    local = tmp_path/'中文 用户'
+    code = 'ABC123EF'
+    folder = local/'JygwDrafts'/code
+    folder.mkdir(parents=True)
+    (folder/'request.md').write_text('test',encoding='utf-8')
+    def validate(phrase):
+        return subprocess.run([str(exe)],input=phrase.encode('utf-8'),
+                              env=dict(os.environ,LOCALAPPDATA=str(local)),timeout=10).returncode
+    for template in (False, True):
+        phrase=workbuddy.instruction(code,folder/'reply.json',template=template)
+        assert validate(phrase)==0
+        assert validate(phrase.replace(code,'11111111',1))==2
+        assert validate(phrase.replace('JygwDrafts','Other'))==2
+        assert validate(phrase+'\nextra')==2
+    assert validate(code)==2
+    (folder/'request.md').unlink()
+    assert validate(phrase)==2
 
 
 @pytest.mark.parametrize('surrounding_text', [False, True])
@@ -91,10 +131,30 @@ def test_writer_rejects_errors_and_wrong_sections():
         workbuddy.decode_reply(b'invalid', 'A', shape)
 
 
-def test_missing_byline_names_do_not_block_valid_reply():
+def test_byline_is_never_requested_or_silently_stripped():
     shape = author.schema({'b0': [], 'credit': ['核对', '署名', '文字、审核']}, {})
-    raw = json.dumps(dict(job='A', **sample())).encode()
-    assert workbuddy.decode_reply(raw, 'A', shape)['sections']['credit'] == []
+    assert set(shape['properties']['sections']['properties']) == {'b0'}
+    for old_credit in (False, True):
+        reply = sample()
+        if old_credit:
+            reply['sections']['credit'] = [{'heading':'编辑', 'text':'旧名字'}]
+        raw = json.dumps(dict(job='A', **reply)).encode()
+        if old_credit:
+            with pytest.raises(author.Problem):
+                workbuddy.decode_reply(raw, 'A', shape)
+        else:
+            assert workbuddy.decode_reply(raw, 'A', shape) == sample()
+
+
+@pytest.mark.parametrize('desktop', [False, True])
+def test_pasted_credits_are_not_a_writing_task(desktop):
+    chosen = author.selection({'template':'yl1','enabled':['b0','credit']})
+    source = '主讲人：陈一\n排版 | 李甲\n编辑：张乙；排版：王丙\n联系人：林丁'
+    task = author.prompt(*chosen, source, {}, '若有 credit，只提取本期署名。', desktop=desktop)
+    if desktop:
+        task = workbuddy.instructions('ABCD1234', task, author.schema(chosen[2], {}), [])
+    assert all(text not in task for text in ('credit', '李甲', '张乙', '王丙'))
+    assert '主讲人：陈一' in task and '联系人：林丁' in task
 
 
 def test_no_fallback_when_workbuddy_fails(monkeypatch, desktop):
@@ -133,8 +193,9 @@ def test_desktop_revisions_and_explicit_publish(desktop, monkeypatch):
                 agent='workbuddy',completion='saved')
     result = space.generate(data, emit, None)
     code = result['desktop']['code']
-    assert result['desktop'] == {'code': code, 'copied': True, 'opened': True}
     path = workbuddy.INBOX / code / 'reply.json'
+    assert result['desktop'] == dict(code=code, copied=True, opened=True,
+                                     folder=str(path.parent), phrase=workbuddy.instruction(code,path))
     assert '本期活动将举办红色主题展示。' in (path.parent/'request.md').read_text('utf-8')
     ref = dict(template='pt1', key=result['key'], version=0)
     assert space.action('refresh', ref, emit) == {}
@@ -185,6 +246,59 @@ def test_codex_generates_only_local_preview(monkeypatch):
     space.close()
 
 
+@pytest.mark.parametrize('template,part', [('qc1','b2'), ('qc1','b1'), ('yh1','b1')])
+def test_factual_sections_stop_immediately_and_never_replace_valid_copy(monkeypatch,template,part):
+    data = dict(template=template, notes='某研究所开展电磁试验。14:30参观实验室。', enabled=[part])
+    fact = '14:30 参观实验室。' if part=='b1' and template=='qc1' else '某研究所开展电磁试验。'
+    attempts = []
+    def writer(folder, request, shape, sheets):
+        attempts.append(request)
+        row = sample()['sections']['b0'][0]
+        row['text'] = fact+'这里开展研究。' if len(attempts)==1 else '假如设备发生故障，不妨想一想怎样找到原因。'
+        result=dict(sample(),sections={part:[row]})
+        if 'sources' in shape['properties']:
+            result['sources']=[dict(title='简介',url='https://example.org/',unit='某研究所',fact=fact)]
+        return result
+    monkeypatch.setattr(drafting,'write',writer)
+    space = drafting.Workspace()
+    try:
+        result = space.generate(data,lambda m:None,None)
+        assert fact in result['layout'] and '假如' not in result['layout']
+        assert len(attempts)==1 and result['version']==1
+        with pytest.raises(author.EditorialProblem):
+            space.generate(data,lambda m:None,None)
+        assert len(attempts)==2
+        prior = space.action('refresh',dict(template=template,key=result['key'],version=0),lambda m:None)
+        assert prior['layout']==result['layout']
+    finally:
+        space.close()
+
+
+def test_desktop_rejects_bad_profile_revision_and_recovers(desktop):
+    space = drafting.Workspace()
+    try:
+        data = dict(template='qc1',notes='某中心开展密封试验。',enabled=['b2'],agent='workbuddy')
+        result = space.generate(data,lambda m:None,None)
+        code = result['desktop']['code']
+        reply = workbuddy.INBOX / code / 'reply.json'
+        ref = dict(template='qc1',key=result['key'],version=0)
+        def revise(text):
+            row = dict(sample()['sections']['b0'][0],text=text)
+            source=dict(unit='某中心',title='官网',url='https://example.org/',fact='开展密封试验。')
+            reply.write_text(json.dumps(dict(sample(),job=code,sections={'b2':[row]},sources=[source])),encoding='utf8')
+        revise('某中心开展密封试验。这里有试验台。')
+        first = space.action('refresh',ref,None)
+        ref['version']=first['version']
+        revise('不同实验室的工作有什么区别？')
+        with pytest.raises(author.Problem,match='单位介绍'):
+            space.action('publish',ref,None)
+        revise('某中心开展高压密封试验。这里有试验台。')
+        fixed = space.action('refresh',ref,None)
+        assert fixed['version']==2 and '高压密封' in fixed['layout']
+    finally:
+        space.close()
+
+
 def test_clipboard_retry_preserves_task_and_skips_launch_on_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(workbuddy, 'INBOX', tmp_path / 'inbox')
     monkeypatch.setattr(workbuddy.sys, '_MEIPASS', str(tmp_path), raising=False)
@@ -210,6 +324,7 @@ def test_clipboard_retry_preserves_task_and_skips_launch_on_failure(tmp_path, mo
         assert retry['desktop']['code'] == first['desktop']['code']
         assert retry['desktop']['copied'] and retry['desktop']['opened']
         assert len(sent) == 2 and sent[0] == sent[1] and opened == [True]
+        assert sent[0].decode() == first['desktop']['phrase'] == retry['desktop']['phrase']
         assert '只在本地的材料' not in sent[0].decode() and 'request.md' in sent[0].decode()
     finally:
         space.close()

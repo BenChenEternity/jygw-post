@@ -215,7 +215,9 @@ class XiumiBrowser:
                 if cached:
                     self.log('正在检查本机秀米登录状态…')
                     self._start_editor(cached, visible=not self.headless)
-                    if self._ready():
+                    # Fresh editor instances can start with an anonymous in-memory
+                    # user even when their cookies already authenticate /auth/me.
+                    if self._ready(refresh=True):
                         self._logged_in = True
                         self._remember()
                         self.log('已复用本机秀米登录。')
@@ -230,7 +232,7 @@ class XiumiBrowser:
                 if not cookies:
                     raise AutomationError('秀米未返回可复用的登录状态，请允许秀米使用 Cookie 后重试。')
                 self._start_editor(cookies, visible=False)
-                if not self._ready():
+                if not self._ready(refresh=True):
                     raise AutomationError('秀米未确认新的登录状态，请在官方页面重新登录。')
             self._logged_in = True
             self._remember()
@@ -352,7 +354,7 @@ class XiumiBrowser:
 
     def save_new_draft(self, article, source_id):
         """Create once from a checked snapshot, independent of later changes to the page."""
-        from .verification import ContentMismatch, check_paper, paper_content
+        from .verification import ContentMismatch, paper_content
         data = deepcopy(article)
         for name in ('showId', 'show_id', 'owner', 'authorAppendix'):
             data.pop(name, None)
@@ -394,21 +396,7 @@ class XiumiBrowser:
                     root && root.childElementCount > 0 && !!(root.textContent.trim() || root.querySelector('img'));
             }''', arg={'title': data['title'], 'count': len(rows)}, timeout=self.timeout_ms)
             self.stage = '核对秀米编辑器中的文稿'
-            rendered = self._service('''
-                const model = injector.get('showDataManager');
-                const html = await injector.get('paperHtmlConverter')
-                    .transferContentToHTML('.tn-paper-document-root', 'xiumi');
-                if (typeof html !== 'string' || !html.trim()) throw new Error('empty preview');
-                model.propValue('cover', arg);
-                const paper = model.export();
-                return {paper, html};
-            ''', data['cover'])
-            check_paper(data, rendered['paper'])
-            from bs4 import BeautifulSoup
-            visible = BeautifulSoup(rendered['html'], 'html.parser')
-            if not visible.get_text(strip=True) and not visible.find('img'):
-                raise ContentMismatch('秀米页面的预览为空')
-            appendix['htmlForPreview'] = rendered['html']
+            appendix['htmlForPreview'] = self._checked_reader_preview(data)
         except ContentMismatch as exc:
             raise AutomationError(f'未提交秀米，{exc}。请保留本机预览。') from None
         except PlaywrightError:
@@ -442,8 +430,35 @@ class XiumiBrowser:
         self.saved_url = f'https://xiumi.us/studio/v5#/paper/for/{ident}/cube/0'
         return result, data
 
+    def _checked_reader_preview(self, data):
+        from .verification import ContentMismatch, check_paper, check_preview
+
+        # Xiumi attaches some headings and decorations to the reader DOM
+        # asynchronously, after its editable model has already loaded.
+        deadline = time.monotonic() + self.timeout_ms / 1000
+        while True:
+            remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+            rendered = self._service('''
+                const model = injector.get('showDataManager');
+                const html = await injector.get('paperHtmlConverter')
+                    .transferContentToHTML('.tn-paper-document-root', 'xiumi');
+                model.propValue('cover', arg);
+                return {paper:model.export(), html};
+            ''', data['cover'], timeout_ms=remaining_ms)
+            try:
+                check_paper(data, rendered['paper'])
+                check_preview(data, rendered.get('html'))
+            except ContentMismatch:
+                if (deadline - time.monotonic()) * 1000 < 250:
+                    raise
+                self.page.wait_for_timeout(250)
+            else:
+                return rendered['html']
+
     def reload_saved(self, show_id):
         """Read the server copy by its returned ID, never the open tab's working copy."""
+        from .verification import ContentMismatch, check_preview
+
         self.stage = '回读秀米草稿'
         self._check_editor()
         try:
@@ -455,7 +470,8 @@ class XiumiBrowser:
                 if (!url) return null;
                 const paper = await agent.getShowData(url);
                 if (!paper?.cubes) return null;
-                const saved = {title:paper.title, desc:paper.desc, cover:paper.cover, cubes:paper.cubes};
+                const saved = {title:paper.title, desc:paper.desc, cover:paper.cover,
+                               cubes:paper.cubes, previewHtml:paper.$appendix?.htmlForPreview};
                 if ('title' in info) saved.cardTitle = info.title;
                 if ('cover' in info) saved.cardCover = info.cover;
                 return saved;
@@ -464,6 +480,10 @@ class XiumiBrowser:
             raise AutomationError('暂时无法读取秀米服务端稿件') from None
         if not actual:
             raise AutomationError('秀米暂未返回这个编号的图文数据')
+        try:
+            check_preview(actual, actual.pop('previewHtml', None))
+        except ContentMismatch as exc:
+            raise AutomationError(str(exc)) from None
         return actual
 
     def screenshot(self, path):
@@ -480,7 +500,10 @@ class XiumiBrowser:
         preview = self.context.new_page()
         try:
             preview.set_viewport_size({'width': 515, 'height': 1100})
-            preview.set_content(html, wait_until='load', timeout=self.timeout_ms)
+            # Exported previews contain protocol-relative assets (including CSS
+            # backgrounds). Resolve them as Xiumi does on its HTTPS editor.
+            preview.set_content('<base href="https://xiumi.us/">' + html,
+                                wait_until='load', timeout=self.timeout_ms)
             preview.wait_for_function(
                 '() => Array.from(document.images).every(i => i.complete && i.naturalWidth > 0)',
                 timeout=self.timeout_ms)

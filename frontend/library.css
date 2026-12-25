@@ -1,0 +1,49 @@
+aside .shelf{margin:0 8px 9px 10px}
+.shelf h2{padding:0}
+.folderLine button:last-child{font-size:18px;width:26px;min-height:26px;flex-shrink:0;border-radius:6px;color:#54656b}
+.folderLine button:hover{background:#edf0f1;color:var(--deep)}
+.folderLine{display:flex;align-items:center;margin:5px 0;gap:4px}
+.folderLine button:first-child{display:flex;align-items:center;padding:7px 2px;gap:6px;flex:1;border-radius:7px;min-width:0;color:#45535a;text-align:left}
+.folderLine b{font-weight:600;overflow-wrap:anywhere;font-size:14px}
+.folderLine svg+svg{color:#af7a2f;fill:#f9eacc}
+.updateBadge{font-size:12px;color:#13694a;background:#e2f3e9;padding:2px 5px;border-radius:5px;flex-shrink:0}
+.folderLine [aria-expanded=true] svg:first-child{transform:rotate(90deg)}
+.folderLine button:last-child{font-weight:650;letter-spacing:1px;font-size:15px}
+#nav .nav{padding-left:23px;overflow-wrap:anywhere}
+#nav .nav.active:after{flex-shrink:0}
+#heading>.between,#heading .segments{flex-wrap:wrap;display:flex;overflow-wrap:anywhere}
+#fixedInfo [hidden]{display:none}
+#syncState{overflow-wrap:anywhere}
+
+.shelf h2{margin-bottom:12px}
+#addFolder{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:8px;border:1px solid #c7dcd6;background:#eff7f4;color:#174f41;width:100%;font-weight:600;font-size:14px;padding:9px 7px}
+#addFolder:hover{background:#e1efea}
+#library{width:min(560px,94vw);padding:25px 28px;--accent:var(--deep)}
+#library h2{font-size:20px}
+#library header{margin-bottom:14px}
+#library .row{flex-wrap:wrap}
+#library small,#library .privacy,.aiIntro{color:#65757b;font-size:13px}
+#library .privacy{font-size:12px;line-height:1.8;margin:13px 0}
+#exampleDrop{border:1px solid #d3dedb;border-radius:12px;margin:16px 0 12px;padding:14px;transition:background .15s}
+#exampleDrop:focus-within,#exampleDrop.hover{border-color:#367e6c;box-shadow:0 0 0 3px #37775b13}
+#exampleDrop.hover{background:#f1f8f6}
+#exampleDrop textarea{padding:0;margin:0;box-shadow:none;outline:none;border:none;background:none;font-size:15px;min-height:132px;resize:vertical}
+#exampleDrop .between{border-top:1px solid #e9eeec;padding-top:10px}
+#exampleDrop small{font-size:12px}
+#pickExample{color:var(--deep)}
+#exampleNote{width:100%;border:1px solid #e1e6e4;border-radius:8px;padding:10px 12px;font-size:13px}
+#exampleList button{margin:7px 4px 0 0;background:#f1f6f5;color:#355954;border-radius:6px;font-size:12px;padding:4px 7px;overflow-wrap:anywhere}
+#exampleList img{width:32px;height:32px;object-fit:contain;vertical-align:middle;margin-right:5px}
+#aiStatus{margin-top:15px;border-radius:7px;padding:10px 12px;background:#eef6f3;color:#29584d;font-size:13px;overflow-wrap:anywhere}
+#aiStatus.bad{color:#a1282d;background:#fdf2f2}
+#library .aiBottom{margin-top:18px}
+#makeTemplate{min-height:40px;padding:9px 19px;font-weight:600}
+#library details,.activeEdition{border-top:1px solid var(--rule);margin-top:17px;padding-top:15px}
+#library summary{cursor:pointer;font-weight:600}
+#library .record{font-size:13px;margin:10px 0}
+#library .activeEdition .row{margin-top:10px}
+.packPage{padding:0 10px;line-height:1.85;letter-spacing:2px;overflow-wrap:anywhere}
+.packPage section{margin:10px 0}
+.packPage h3{font-size:18px;margin:14px 0 8px}
+.packPage .byline{font-size:13px;text-align:right;color:#697680;white-space:pre-wrap}
+@media(max-width:880px){aside{flex-direction:row}.folderLine,.shelf{flex-shrink:0}aside .shelf{margin:0 3px}.folderLine{margin:0}.folderLine b{white-space:nowrap}#nav .nav{padding-left:9px}}

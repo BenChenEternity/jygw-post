@@ -8,10 +8,18 @@
 <style>/*STYLE*/</style>
 <header class="bar between">
  <div class="logo row"><span class="mark"><svg width="26" height="26" viewBox="0 0 24 24"><path d="m3 17 9 4 9-4M3 12l9 4 9-4M3 7l9-4 9 4-9 4Z"/></svg></span>力工推文工作台<span class="crumb">图文制作</span></div>
- <div class="row"><button id="connection" class="subtle">使用说明</button><button class="btn solid" id="send">生成</button><button class="btn" id="publish" disabled>发布到秀米</button></div>
+ <div class="row"><button id="connection" class="subtle">使用说明</button>
+ <button class="btn" id="accounts" title="秀米账号与写稿工具"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2Z"/></svg>账号</button>
+ <div class="writerChoice" id="writerChoice" role="radiogroup" aria-label="写稿工具">
+  <div class="segments">
+   <label><input type="radio" name="agent" value="codex" checked><span>Codex</span></label>
+   <label><input type="radio" name="agent" value="workbuddy"><span>WorkBuddy</span></label>
+  </div>
+ </div>
+ <button class="btn solid" id="send">生成</button><button class="btn" id="publish" disabled>发布到秀米</button></div>
 </header>
 <main>
- <aside><h2>栏目模板</h2><nav id="nav" aria-label="选择栏目"></nav>
+ <aside><div class="shelf"><h2>栏目模板</h2><button id="addFolder" title="粘贴范文链接，自动创建模板">AI 出模板</button></div><nav id="nav" aria-label="选择栏目"></nav>
  <div class="foot"><div class="row" id="local"></div><p class="subtle" id="localHint"></p></div></aside>
  <section class="panel" id="panel"><div id="heading"></div>
  <div id="status" class="job" hidden></div>
@@ -22,36 +30,39 @@
    <span id="syncState" class="subtle" role="status"></span>
    <div class="row">
     <button type="button" id="refreshText" class="action">立即同步</button>
-    <a class="action" href="__EDIT_URL__" target="_blank" rel="noreferrer" title="GitHub 公开配置，提交后所有工作台都会使用">编辑 JSON ↗</a>
+    <a class="action" href="__EDIT_URL__" target="_blank" rel="noreferrer" title="GitHub 公开配置，提交后所有工作台都会使用">共享文案来源 ↗</a>
    </div>
   </div>
  </section>
  <p id="hint" class="warning"></p>
- <div class="between materialsHead">
-  <h2 class="row"><i class="marker"></i>本期材料</h2>
-  <div class="row writerChoice" role="radiogroup" aria-label="写稿工具">
-   <span class="subtle">写稿工具</span>
-   <div class="segments">
-    <label><input type="radio" name="agent" value="codex" checked><span>Codex</span></label>
-    <label><input type="radio" name="agent" value="workbuddy"><span>WorkBuddy 桌面版</span></label>
+ <div id="materials">
+  <section>
+   <div class="between materialsHead">
+    <h2 class="row"><i class="marker"></i><label for="notes">本期材料</label></h2>
+    <button class="subtle" id="clear" aria-label="清空本期材料" hidden>清空</button>
    </div>
-  </div>
+   <div id="primaryInput">
+    <textarea maxlength="18000" id="notes" rows="3" placeholder="粘贴本期活动通知或聊天记录"></textarea>
+    <input type="file" id="files" multiple hidden accept=".docx,.pdf,.pptx,.txt,.md,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp,.wxpic">
+    <button type="button" id="drop" title="支持 Word、PDF、PPTX、文本、照片和微信图片"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>拖入或上传文件</button>
+   </div>
+  </section>
+  <section>
+   <div class="between materialsHead">
+    <h2 class="row"><i class="marker"></i><label for="supplement">补充资料</label><span class="optional">选填</span></h2>
+    <button class="subtle" id="clearSupplement" aria-label="清空补充资料" hidden>清空</button>
+   </div>
+   <textarea maxlength="18000" id="supplement" rows="3" placeholder="粘贴单位官网、公众号等链接"></textarea>
+  </section>
  </div>
- <input type="file" id="files" multiple hidden accept=".docx,.pdf,.pptx,.txt,.md,.csv,.jpg,.jpeg,.png,.gif,.webp,.bmp">
- <button id="drop"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg><b>拖入材料，或点击选择文件</b><small>Word、PDF、PPTX、文本、照片、海报和二维码</small></button>
  <div id="fileList" aria-live="polite"></div>
- <div class="between">
-  <span id="fileSum" class="subtle"></span>
-  <button class="subtle" id="clear" hidden>清空本期材料</button>
- </div>
- <textarea maxlength="18000" id="notes" rows="2" aria-label="活动说明" placeholder="也可以直接粘贴活动通知、会议纪要、署名或写稿要求…"></textarea>
- <p class="subtle" style="margin-top:7px" aria-live="polite"><span id="writerName">Codex 撰稿选图，按模板自动排版。</span>生成后先预览，发布仅新建秀米草稿。</p>
+ <div id="fileSum" class="subtle"></div>
  <section id="modules" class="part"></section>
  </div></section>
 
  <section class="desk" id="desk"><div class="between previewtop"><div class="row" id="previewLabel"></div><button class="subtle row" id="back">回到顶部 ↑</button></div><article id="paper"></article></section>
 </main>
-<dialog id="dialog"></dialog><div id="message" role="status"></div>
+<dialog id="dialog"></dialog><dialog id="library" aria-label="模板管理"></dialog><div id="message" role="status"></div>
 <script>
 /*BUNDLE*/
 /*APP*/

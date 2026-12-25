@@ -5,7 +5,6 @@ import re
 RED='#8c0000'
 RUBY='#ac0c0c'
 BLUE='#2758a9'
-INK='#3e3e3e'
 GOLD='#966a1b'
 COLORS={'yl1':RED,'yl2':'#bd261d','gz1':RED,'gz2':BLUE,'yh1':RED,
         'qc1':'#087348','qc2':RUBY,'hj1':'#2f5e9e','lf1':GOLD,'pt1':RUBY}
@@ -42,7 +41,8 @@ def spans(text,parts):
     result=[]
     cursor=0
     for start,stop,ink in sorted(parts):
-        if start<cursor:continue
+        if stop<=cursor:continue
+        start=max(start,cursor)
         if start>cursor:result.append({'text':text[cursor:start]})
         result.append({'text':text[start:stop],'style':css(ink)})
         cursor=stop
@@ -80,63 +80,20 @@ def from_word(block):
         pieces.append(txt)
     return ''.join(pieces)
 
-_APPOINTMENT = re.compile(r'(?:先后担任|先后任|历任|曾任|现任|目前担任|担任)[：: \t]*')
-_POSITION = re.compile(r'(?:长|员|师|经理|总监|主任|负责人|顾问|教授|董事|秘书|专家|主管|总裁|助理|干部|编辑|合伙人|创始人|CEO|CTO)(?:[（(][^（）()]{1,12}[）)])?$')
 
+def manual_runs(key, text, *, color=None):
+    """Render the exact marked spans from the AI JSON, fixed copy or local editor."""
+    runs = []
+    pos = 0
+    for mark in MARK.finditer(text):
+        if pos < mark.start():
+            runs.append({'text':text[pos:mark.start()]})
+        runs.append({'text':mark[1],'style':css(color or COLORS[key])})
+        pos = mark.end()
+    if pos < len(text):
+        runs.append({'text':text[pos:]})
+    return runs
 
-def career_spans(text):
-    """Keep adjacent appointments together, stopping before the next role or narrative."""
-    for match in _APPOINTMENT.finditer(text):
-        start = stop = match.end()
-        for clause in re.split(r'[，,]',re.split(r'[。；;\n？！!?]',text[start:],maxsplit=1)[0]):
-            if (stop-start+len(clause)>90 or _APPOINTMENT.match(clause)
-                    or not _POSITION.search(clause.rstrip())):
-                break
-            stop += len(clause)+1
-        if stop>start:
-            yield start,stop-1
-
-
-def body_runs(key,text,terms=(),module=''):
-    ink=COLORS[key]
-    # Keep user emphasis when a phrase is quoted literally by the model.
-    parts=[];start=0;plain=''
-    for m in MARK.finditer(text):
-        plain+=text[start:m.start()]
-        parts.append((len(plain),len(plain)+len(m[1]),ink))
-        plain+=m[1];start=m.end()
-    plain+=text[start:]
-    if module in ('活动信息','宣讲安排') and key in ('yl1','gz1','qc1','yh1'):
-        label={'gz1':'#8b0012','qc1':'#164b3b','yh1':RUBY}.get(key,RED)
-        parts=[]
-        for m in re.finditer(r'[^\n]+',plain):
-            prefix=re.match(r'^\s*(?:[丨|]|\d+[.、])?(?:分享主题|活动主题|活动嘉宾|活动时间|活动地点|活动说明|面向对象|参访时间|参访地点|宣讲时间|宣讲地点|主题|时间|地点|嘉宾|对象)(?:[：:]|$|\s)',m[0])
-            if prefix:parts.append((m.start(),m.start()+prefix.end(),label))
-            point=m.start()+(prefix.end() if prefix else 0)
-            if point<m.end():parts.append((point,m.end(),INK))
-        return spans(plain,parts)
-    if module=='活动报名' and key=='qc1':return spans(plain,[(0,len(plain),INK)]) if plain else []
-    if module=='活动流程' and key=='qc1':
-        for m in re.finditer(r'(?m)^[^\n：:]{1,26}[：:]',plain):parts.append((m.start(),m.end(),ink))
-    if module in ('嘉宾介绍','本期嘉宾'):
-        for m in re.finditer(r'(?m)^(?:获得荣誉|分享内容|嘉宾介绍)[：:]',plain):parts.append((m.start(),m.end(),'#000000'))
-    if module in ('招聘信息','活动信息','活动报名','宣讲安排','活动流程'):
-        for m in re.finditer(r'(?m)^(?:招聘对象|岗位方向|招聘岗位|任职要求|报名截止时间|报名截止|投递截止|报名方式|时间|地点|面向对象)[：:]',plain):
-            if not any(a<m.end() and b>m.start() for a,b,_ in parts):
-                parts.append((m.start(),m.end(),ink))
-    for phrase in terms:
-        if phrase not in plain:continue
-        for hit in re.finditer(re.escape(phrase),plain):
-            if not any(hit.start()<b and hit.end()>a for a,b,_ in parts):
-                parts.append((hit.start(),hit.end(),ink))
-    if module in ('嘉宾介绍','本期嘉宾','院友分享','嘉宾分享','正文'):
-        for start,end in career_spans(plain):
-            # A partial Word highlight (e.g. the organization) should not truncate the full job.
-            if any(a<start<b or a<end<b for a,b,_ in parts):
-                continue
-            parts=[(a,b,c) for a,b,c in parts if not (start<=a and b<=end)]
-            parts.append((start,end,ink))
-    return spans(plain,parts)
 
 def styled(runs):
     return ''.join('<strong style="'+r['style']+'">'+escape(r['text'])+'</strong>' if r.get('style') else escape(r['text']) for r in runs)

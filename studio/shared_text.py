@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 from urllib.request import Request, urlopen
 from http.client import HTTPException
-from emphasis import MARK, body_runs, fixed_runs
+from emphasis import MARK, manual_runs, fixed_runs
 
 HERE=Path(__file__).resolve().parent
 CATALOG=json.loads((HERE/'catalog.json').read_text('utf-8'))
@@ -44,7 +44,7 @@ def read_block(key,role,lines,optional=False):
     # Preserve the exact emphasis colors of the source edition when unchanged.
     runs=fixed_runs(key,role,plain)
     original=''.join('**'+r['text']+'**' if r.get('style') else r['text'] for r in runs)
-    return plain,runs if original==value else body_runs(key,value)
+    return plain,runs if original==value else manual_runs(key,value)
 
 def decode(raw):
     check(len(raw)<=LIMIT)
@@ -62,8 +62,13 @@ def decode(raw):
         note=t.get('note','前言' if key=='pt1' else '编者按')
         t['note']=note
         old=t.get('text','')
-        t['text'],runs['preface']=read_block(key,'preface',item[note],key=='pt1')
-        if t['text']!=old:t.pop('warning',None)
+        if t['type']=='回顾':
+            t['text'],runs['preface']=read_block(key,'preface',item[note])
+            if t['text']!=old:t.pop('warning',None)
+        else:
+            # The packaged catalog owns the preface, even when decoding an older cache.
+            t['text']=old
+            runs['preface']=fixed_runs(key,'preface',old)
         if 'intro' in t:
             t['intro'],runs['intro']=read_block(key,'intro',item['栏目引语'])
         for row in t['blocks']:

@@ -1,7 +1,7 @@
 // Validate shared GitHub text without uploading any material.
 const copyJson = value => JSON.parse(JSON.stringify(value));
 const originalTemplates = copyJson(templates);
-let writingRules = defaultRules;
+const usesSharedText = t => !t.flexible && t.type==='回顾';
 const cacheName = 'jygw.shared.v1.' + projectRepo + '.' + projectBranch;
 const decodeText = bytes => new TextDecoder('utf-8',{fatal:true}).decode(bytes);
 
@@ -41,9 +41,11 @@ function compileFixed(data){
       if(markedRuns(t.fixedRuns[role])!==content)t.fixedRuns[role]=inlineRuns(content,inkColors[key]);
       return plainRuns(t.fixedRuns[role]);
     };
-    const previous=t.text;
-    t.text=block(t.note,'preface');
-    if(t.text!==previous)delete t.warning;
+    if(usesSharedText(t)){
+      const previous=t.text;
+      t.text=block(t.note,'preface');
+      if(t.text!==previous)delete t.warning;
+    }
     if(t.intro)t.intro=block('栏目引语','intro');
     for(const b of t.blocks)if(b[0]==='固定')b[2]=block(b[1],'closing');
     if(t.org){
@@ -59,14 +61,16 @@ function compileFixed(data){
   }
   return editions;
 }
-async function sharedBytes(file,limit){
+async function sharedBytes(file,limit,signal){
   const path='config/'+file;
   const urls=['https://raw.githubusercontent.com/'+projectRepo+'/'+projectBranch+'/'+path+'?t='+Date.now(),
               'https://api.github.com/repos/'+projectRepo+'/contents/'+path+'?ref='+projectBranch];
   for(const url of urls){
+    signal?.throwIfAborted();
     try{
+      const timeout=AbortSignal.timeout(4500);
       const res=await fetch(url,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',
-        signal:AbortSignal.timeout(4500),headers:{Accept:'application/vnd.github.raw+json'}});
+        signal:signal&&AbortSignal.any?AbortSignal.any([signal,timeout]):timeout,headers:{Accept:'application/vnd.github.raw+json'}});
       if(!res.ok||Number(res.headers.get('Content-Length'))>limit)continue;
       const bytes=await res.arrayBuffer();
       if(bytes.byteLength&&bytes.byteLength<=limit)return bytes;
@@ -74,20 +78,40 @@ async function sharedBytes(file,limit){
   }
   throw Error('GitHub 连接失败');
 }
-async function getShared(){
+function validateRules(guide){
+  requireValid(typeof guide==='string'&&guide.trim()&&!guide.includes('\0')&&!guide.trim().startsWith('<'));
+  return guide;
+}
+// Writing instructions are independent of the review-only shared preface.
+async function getWritingRules(signal){
   try{
-    const [raw,rules]=await Promise.all([sharedBytes('fixed-text.json',192*1024),sharedBytes('writing-rules.md',32768)]);
-    const data=JSON.parse(decodeText(raw)), compiled=compileFixed(data), guide=decodeText(rules);
-    requireValid(guide.trim()&&!guide.includes('\0')&&!guide.trim().startsWith('<'));
+    const guide=validateRules(decodeText(await sharedBytes('writing-rules.md',32768,signal)));
+    try{localStorage.setItem(cacheName+'.rules',guide)}catch{}
+    return guide;
+  }catch{
+    signal?.throwIfAborted();
+    try{
+      return validateRules(localStorage.getItem(cacheName+'.rules')||JSON.parse(localStorage.getItem(cacheName))?.guide);
+    }catch{return defaultRules}
+  }
+}
+async function getShared(signal){
+  try{
+    const raw=await sharedBytes('fixed-text.json',192*1024,signal);
+    const data=JSON.parse(decodeText(raw)), compiled=compileFixed(data);
     const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('').slice(0,12);
-    try{localStorage.setItem(cacheName,JSON.stringify({data,guide,hash}))}catch{}
-    return {templates:compiled,rules:guide,revision:hash,source:'GitHub',checked:new Date().toTimeString().slice(0,8)};
+    signal?.throwIfAborted();
+    try{
+      localStorage.setItem(cacheName,JSON.stringify({data,hash}));
+    }catch{}
+    return {templates:compiled,revision:hash,source:'GitHub',checked:new Date().toTimeString().slice(0,8)};
   }catch(err){
+    signal?.throwIfAborted();
     const error=err.message==='GitHub 连接失败'?err.message:'共享文案格式有误';
     try{
-      const {data,guide,hash}=JSON.parse(localStorage.getItem(cacheName));
-      requireValid(typeof guide==='string'&&/^[a-f0-9]{12}$/.test(hash));
-      return {templates:compileFixed(data),rules:guide,revision:hash,source:'缓存',error};
-    }catch{return {templates:originalTemplates,rules:defaultRules,revision:bundledRevision,source:'内置',error}}
+      const {data,hash}=JSON.parse(localStorage.getItem(cacheName));
+      requireValid(/^[a-f0-9]{12}$/.test(hash));
+      return {templates:compileFixed(data),revision:hash,source:'缓存',error};
+    }catch{return {templates:originalTemplates,revision:bundledRevision,source:'内置',error}}
   }
 }

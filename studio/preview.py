@@ -22,7 +22,7 @@ def styles(*maps):
     return result
 
 
-def render_rows(rows, refs, *, sample=False):
+def render_rows(rows, refs, *, sample=False, base_size=16):
     """All template styles and snippets are local. Draft text is escaped by the composer."""
     def render(row):
         comp = row['_comp']
@@ -38,7 +38,15 @@ def render_rows(rows, refs, *, sample=False):
         for name, cell in row.items():
             if name.startswith('_'):
                 continue
-            css = styles(cell.get('style'))
+            style = cell.get('style') or {}
+            size = style.get('fontSize')
+            # Xiumi rounds component percentages to whole pixels, unlike browser spans.
+            if name == 'txt1' and isinstance(size,str) and re.fullmatch(r'[0-9]+(?:\.[0-9]+)?%',size):
+                parent = comp.get('style',{}).get('fontSize','100%')
+                em = base_size*float(parent[:-1])/100 if parent.endswith('%') else base_size
+                px = int(em*float(size[:-1])/100 + .5)
+                style = dict(style,fontSize=f'{px}px')
+            css = styles(style)
             if name.startswith('col'):
                 content = ''.join(render(child) for child in cell['items'])
                 parts.append('<section'+css+'>'+content+'</section>')
@@ -89,9 +97,9 @@ def skeleton(key):
             add('sub',part,text='院友姓名' if key=='yl1' else '嘉宾姓名')
             add('body',part,runs=[{'text':'介绍专业背景、主要经历与现职。\n结合个人经历，引出同学关心的选择。'}])
         elif key=='yl1' and n==3:
-            add('sub',part,text='走近主题，提出问题')
+            add('sub',part,text='走近主题，分享经历')
             add('body',part,runs=[{'text':desc}])
-        elif role == '选图' or (key,n) in {('yl1',4),('gz1',3),('lf1',2),('qc1',4),('qc2',8),('yh1',3)}:
+        elif role == '选图' or (key,n) in {('yl1',4),('gz1',3),('lf1',0),('lf1',1),('lf1',2),('qc1',4),('qc2',8),('yh1',3)}:
             add('image',part,ref=f'slot{n}')
         else:
             message = desc if key.endswith('1') and key!='pt1' else label+' · '+desc
@@ -108,19 +116,28 @@ def skeleton(key):
     constant('credit','credit')
     refs = {item['ref']:item['ref'] for item in flow if item['kind']=='image'}
     rows = compose({'key':key, 'flow':flow},refs,lambda item:'<ol><li>推文信息 · 点此前往</li></ol>',preview=True)
-    return page_html(spec['pageStyle'], render_rows(rows,refs,sample=True))
+    style = spec['pageStyle']
+    return page_html(style,render_rows(rows,refs,sample=True,base_size=base_size(style)),key)
 
 
-def page_html(style, html):
-    # A page's base type size is inherited by every percent-based component.
-    inherited = {k:v for k,v in style.items() if k in ('lineHeight','letterSpacing','fontSize')}
+def base_size(style):
+    size=style.get('fontSize','100%')
+    return float(size[:-1])*.16 if size.endswith('%') else float(size.removesuffix('px'))
+
+
+def page_html(style, html, key):
+    # Unset values inherit the published article defaults, not the editor's UI.
+    inherited = {'textAlign':'justify','lineHeight':'1.75','color':'#3e3e3e'}
+    if key in ('yl1','yl2','qc1','qc2','hj1'):
+        inherited['textAutospace'] = 'normal'
+    inherited.update({k:v for k,v in style.items() if k in ('lineHeight','letterSpacing','fontSize')})
     for side in ('paddingLeft','paddingRight'):
         if side in style:
             inherited[side] = style[side].split()[-1]
     return '<div class="xiumi-page"'+styles(inherited)+'>'+html+'</div>'
 
 
-def draft_preview(article, refs):
+def draft_preview(article, refs, key=None):
     rows = article['cubes'][0]['pages'][0]['layers'][0]['comps']['items']
     style = article['cubes'][0]['pages'][0]['_comp']['style']
-    return page_html(style,render_rows(rows,{url:key for key,url in refs.items()}))
+    return page_html(style,render_rows(rows,{url:ref for ref,url in refs.items()},base_size=base_size(style)),key)

@@ -21,17 +21,17 @@ def entry(text='', heading='', image='', caption='', url=''):
     return dict(text=text,heading=heading,image=image,caption=caption,url=url)
 
 
-def draft(key, blocks, editions=None):
+def draft(key, blocks, editions=None, *, source=URL):
     photos = {row['image']:{'label':row['image']} for group in blocks.values() for row in group if row['image']}
     sections = {f'b{i}':values for i,values in blocks.items()}
     payload = dict(template=key, enabled=list(sections))
-    plan = native.prepare(payload, dict(title='本期稿件',sections=sections), photos, URL, editions)
+    plan = native.prepare(payload, dict(title='本期稿件',sections=sections), photos, source, editions)
     urls = {k:'https://img.xiumi.us/test/'+k for k in photos}
     article = native.article(plan,urls)
     page = article['cubes'][0]['pages'][0]
     assert page['_comp']['style']==author.templates[key]['pageStyle']
     rows = page['layers'][0]['comps']['items']
-    html = preview.draft_preview(article,{**native.fixed,**urls})
+    html = preview.draft_preview(article,{**native.fixed,**urls},key)
     assert 'data-asset="396e4f4a"' in html
     assert '_area' not in str(rows)
     assert '文字' in rows[-1]['txt1']['text']
@@ -96,6 +96,7 @@ def test_full_template_and_each_module_separately(key):
             assert f'本期文字{n}' in doc.get_text()
     rows,doc = draft(key,blocks)
     assert rows[0]['img1']['src']==native.fixed['396e4f4a']
+    assert rows[0]['img1']['style']['width']=='100%'
     assert not doc.find('script')
     assert 'data-area="credit"' in preview.skeleton(key)
     assert all(img.get('data-asset') for img in doc.find_all('img'))
@@ -138,6 +139,71 @@ def test_announcement_shape_matches_original(key):
     assert list(map(shape,rows))==list(map(shape,original))
 
 
+@pytest.mark.parametrize('key', ['yl1', 'gz1'])
+def test_sharing_information_numbers_follow_the_original_across_entries(key):
+    rows, doc = draft(key, {1: [
+        entry('周五','活动时间'),entry('报告厅','活动地点'),
+        entry('学院同学','面向对象'),
+    ]})
+    words = doc.get_text()
+    assert '1.活动时间' in words
+    assert '2.活动地点' in words
+    assert '3.面向对象' in words
+    assert '9.时间' not in words
+    assert '周五' in words and '报告厅' in words and '学院同学' in words
+
+
+def test_visit_announcement_uses_original_details_and_inline_numbered_steps():
+    _, doc = draft('qc1', {
+        0: [entry('周五\n13:00—16:00','参访时间'),entry('研究中心','活动地点'),entry('集合地点：学院东门','活动说明')],
+        1: [
+            entry('13:00 学院东门集合', '乘车出发'),
+            entry('4.9 14:00 进入装配线', '参观装配'),
+        ],
+    })
+    words = doc.get_text()
+    assert '丨参访时间周五13:00—16:00丨活动地点研究中心丨活动说明集合地点：学院东门' in words
+    assert '1) 乘车出发：13:00 学院东门集合' in words
+    assert '2) 参观装配：4.9 14:00 进入装配线' in words
+    assert '3) 乘车出发' not in words
+
+
+def test_visit_fields_keep_ai_order_no_guessed_labels_or_extra_steps():
+    _,doc=draft('qc1',{0:[entry('地点：保留此原句','集合要求'),entry('周五','出发日')],
+                       1:[entry('11:30 出发。\n2) 保留补充说明。','出发')]})
+    text=doc.get_text()
+    assert '丨集合要求地点：保留此原句丨出发日周五' in text
+    assert '丨活动说明' not in text and '丨参访时间' not in text
+    assert '2) 保留补充说明。' in text
+    assert not doc.find('strong',string='2) ')
+
+
+def test_visit_timeline_bolds_step_label_and_exact_ai_spans_in_both_outputs():
+    rows, doc = draft('qc1', {1:[
+        entry('13:00 集合。', '集合出发'),
+        entry('**14:30**—16:00 参观**电磁实验室**。', '实验室参观'),
+        entry('16:00—17:30 和研究所交流。','座谈'),entry('18:00 晚餐。'),
+    ]})
+    cell = next(row for row in rows if 'col1' in row and '电磁实验室' in str(row))
+    native_html = next(row['txt1']['text'] for row in cell['col1']['items'] if '电磁实验室' in str(row))
+    for output in (doc, BeautifulSoup(native_html,'html.parser')):
+        steps = [p for p in output.find_all('p') if re.match(r'\d+\) ',p.get_text())]
+        assert [p.get_text() for p in steps] == [
+            '1) 集合出发：13:00 集合。', '2) 实验室参观：14:30—16:00 参观电磁实验室。',
+            '3) 座谈：16:00—17:30 和研究所交流。', '4) 18:00 晚餐。']
+        assert [b.get_text() for p in steps for b in p.select('strong')] == [
+            '1) 集合出发：','2) 实验室参观：','14:30','电磁实验室','3) 座谈：','4) ']
+
+
+def test_missing_profile_keeps_the_schedule_and_one_actionable_notice():
+    note = '未提供业务或设施资料，请补充单位简介。'
+    result = dict(title='参访研究所', sections={'b1':[entry('14:00','出发')],'b2':[]},notices=[note])
+    plan = native.prepare(dict(template='qc1',enabled=['b1','b2']),result,{},'14:00出发')
+    assert plan['notices']==[note]
+    assert not any(item['part']=='b2' for item in plan['flow'])
+    assert any(item['part']=='b1' and item['text']=='14:00' for item in plan['flow'])
+
+
 def test_review_gallery_and_links():
     gallery = [entry(image=f'P{n}',caption=f'图注{n}') for n in range(5)]
     quotes = [entry(f'提问{n}') for n in range(7)]
@@ -167,6 +233,8 @@ def test_alumni_review_all_original_components():
         4:[entry('互动'),entry('答疑'),entry('总结')],5:photos,6:[entry('摘录')]*5})
     sample = list(SAMPLES['yl2'])
     sample[25:29] = [sample[24]] * 4
+    sample.pop(16)  # No extra gallery caption unless supplied by the AI.
+    assert "互动问答" not in doc.get_text()
     assert list(map(shape,rows))==list(map(shape,sample))
     assert doc.get_text().index('开场') < doc.get_text().index('分享') < doc.get_text().index('经历')
     assert '阅・力|微语录' in doc.get_text()
@@ -182,6 +250,7 @@ def test_student_review_all_original_components():
     from copy import deepcopy
     sample = deepcopy(SAMPLES['gz2'])
     sample[9]['col1']['items'] *= 6
+    sample[6]['col1']['items'][1]['col1']['items'].pop(13)  # No invented gallery caption.
     sample[13:21] = [sample[12]] * 8
     assert list(map(shape,rows))==list(map(shape,sample))
     assert '“共振”沙龙·精彩回顾' in doc.get_text()
@@ -218,18 +287,22 @@ def test_guest_without_photo_keeps_text_and_disabled_registration_has_no_decorat
 
 def test_portrait_bio_and_numbered_topics_are_native():
     rows,doc = draft('yl1',{
-        2:[entry('2011届力学专业毕业。历任甲所研究员、组长，乙单位副主任，现任**丙单位项目经理**。\n'
-                 '从研发到管理，**一线经验如何影响决策**？','嘉宾：林甲','P','林甲学长')],
-        3:[entry('一、走近岗位\n从熟悉的**项目任务**谈起。','一、走近岗位'),
-           entry('有哪些准备？','（三）梳理准备'),entry('**4. 交流提问**\n如何介绍项目？')]})
+        2:[entry('林甲，2011届力学专业毕业。历任**甲所研究员、组长，乙单位副主任**，现任**丙单位项目经理**。\n'
+                 '从研发到管理，**一线经验如何影响决策**？','林甲','P')],
+        3:[entry('从熟悉的**项目任务**谈起。','走近岗位'),
+           entry('有哪些准备？','梳理准备'),entry('如何介绍项目？','交流提问')]},
+        source='从熟悉的**项目任务**谈起。')
+    assert doc.find('strong',string='一线经验如何影响决策')
     assert '林甲学长' not in doc.get_text()
     assert doc.get_text().count('嘉宾：林甲')==1
     assert 'width:92%' in doc.select_one('img[data-asset=P]')['style']
     job = doc.find('strong',string='甲所研究员、组长，乙单位副主任')
     assert job['style']==doc.find('strong',string='丙单位项目经理')['style']
     assert '#8c0000' in job['style']
-    assert job.parent.get_text().startswith('林甲，2011届')
-    assert job.parent['style']==job.parent.find_next_sibling('p')['style']=='text-indent:2.2857em'
+    assert job.parent.get_text().startswith('\xa0 '*3+'林甲，2011届')
+    for para in [job.parent, job.parent.find_next_sibling('p')]:
+        assert para.get_text().startswith('\xa0 '*3)
+        assert 'text-indent' not in para.get('style','')
     assert job.parent.parent['style'].endswith('line-height:2;letter-spacing:2px')
     for title in ('一、走近岗位','二、梳理准备','三、交流提问'):
         assert doc.get_text().count(title)==1
@@ -242,8 +315,9 @@ def test_portrait_bio_and_numbered_topics_are_native():
 
 @pytest.mark.parametrize('key,block',[('yl1',2),('gz1',2),('lf1',0),('yl2',3),('gz2',2)])
 def test_person_labels_versus_scene_captions(key,block):
-    _,doc = draft(key,{block:[entry('曾任甲单位项目经理。','01  林甲','P','林甲学长'),
-                              entry('现任乙单位工程师。','主讲人：周乙','Q','周乙在现场交流')]})
+    caption='周乙在现场交流' if key in ('yl2','gz2') else ''
+    _,doc = draft(key,{block:[entry('曾任**甲单位项目经理**。','林甲','P'),
+                              entry('现任**乙单位工程师**。','周乙','Q',caption)]})
     text = doc.get_text()
     assert '林甲学长' not in text and '主讲人：' not in text
     assert ('周乙在现场交流' in text)==(key in ('yl2','gz2'))
@@ -255,11 +329,11 @@ def test_person_labels_versus_scene_captions(key,block):
 def test_indices_do_not_erase_content_or_repeat_numbers():
     from layouts import chinese_number
     assert [chinese_number(n) for n in (10,11,21,102,110,219)]==['十','十一','二十一','一百零二','一百一十','二百一十九']
-    _,doc = draft('hj1',{0:[entry('实习')],1:[entry('1、2026年实习','01 实习'),entry('3.5 个月','实习')]})
+    _,doc = draft('hj1',{0:[entry('实习')],1:[entry('2026年实习','实习'),entry('3.5 个月','实习')]})
     assert [li.get_text(strip=True) for li in doc.find_all('li')]==['2026年实习','3.5 个月']
-    _,doc = draft('gz2',{7:[entry('1、原话甲','01'),entry('2026年毕业','02')]})
+    _,doc = draft('gz2',{7:[entry('原话甲'),entry('2026年毕业')]})
     assert '1、原话甲' not in doc.get_text() and '2026年毕业' in doc.get_text()
-    _,doc = draft('yl1',{3:[entry('**一、对比岗位**\n如何选择？\n\n二、准备材料\n如何准备？')]})
+    _,doc = draft('yl1',{3:[entry('如何选择？','对比岗位'),entry('如何准备？','准备材料')]})
     assert doc.find('strong',string='一、对比岗位') and doc.find('strong',string='二、准备材料')
     assert doc.get_text().count('如何准备？')==1
 
@@ -274,7 +348,17 @@ def test_writing_brief_for_each_edition_and_writer(key):
         task = author.prompt(key,spec,fields,'测试材料',{},desktop=desktop)
         if desktop:
             task = workbuddy.instructions('1234ABCD',task,author.schema(fields,{}),[])
-        assert '合理地推演' in task and '编辑设问' in task
+        assert '初稿和每次修订都默认使用陈述句' in task
+        assert '仅在忠实呈现真实问答' in task
+        assert all(stale not in task for stale in ('大胆设问','编辑设问','替同学追问','带着这些问题','？'))
+        if key=='qc1':
+            assert '只写可核对的事实' in task and '合理地推演' not in task
+        elif key=='lf1':
+            assert '以图片为主，文字极少' in task and '合理地推演' not in task
+            assert '只交一张横版活动信息图' in task and '原生报名模块' in task
+            assert '不生成嘉宾照' in task and '编辑设问' not in task
+        else:
+            assert '用事实推进叙述' in task and '不虚构场景' in task
         for code in author.EDITORIAL[key]:
             assert code+'「'+fields[code][1]+'」' in task
     if key=='yl1':
@@ -287,5 +371,7 @@ def test_writing_brief_for_each_edition_and_writer(key):
     if role=='选图'
 ])
 def test_photo_caption_appears_only_once(key,idx):
-    _,doc = draft(key,{idx:[entry('本期场景','本期场景','P','本期场景')]})
+    with pytest.raises(author.Problem,match='只能包含图片'):
+        draft(key,{idx:[entry('本期场景','本期场景','P','本期场景')]})
+    _,doc = draft(key,{idx:[entry('','','P','本期场景')]})
     assert doc.get_text().count('本期场景')==1

@@ -51,16 +51,25 @@ class RowTemplate:
 
 
 def content_signature(data: dict) -> tuple[tuple[str, str], ...]:
-    """Return ordered visible text and image URLs from an article's cubes.
+    """Return ordered text, hyperlinks and image URLs from an article's cubes.
 
     Normalizes whitespace, HTML wrappers, and protocol-relative URLs for
     save/reload checks. Layout and emphasis need separate style validation.
     Metadata, appendix fragments and runtime render caches are excluded.
     """
     signature = []
+    def resource(kind, url):
+        if isinstance(url, str) and url:
+            signature.append((kind, "https:" + url if url.startswith("//") else url))
+
     for _, value in _walk(data.get("cubes", [])):
         if not isinstance(value, dict):
             continue
+        component = value.get("_comp")
+        if isinstance(component, dict) and isinstance(component.get("link"), list):
+            for jump in component["link"]:
+                if isinstance(jump, dict):
+                    resource("link", jump.get("href"))
         if value.get("type") == "text" and isinstance(value.get("text"), str):
             soup = BeautifulSoup(value["text"], "html.parser")
             for linebreak in soup.find_all("br"):
@@ -68,9 +77,10 @@ def content_signature(data: dict) -> tuple[tuple[str, str], ...]:
             for block in soup.find_all(["p", "div", "section", "li"]):
                 block.append(" ")
             signature.append(("text", re.sub(r"\s+", " ", soup.get_text()).strip()))
+            for anchor in soup.find_all("a", href=True):
+                resource("link", anchor["href"])
         elif value.get("type") == "image" and isinstance(value.get("src"), str):
-            src = value["src"]
-            signature.append(("image", "https:" + src if src.startswith("//") else src))
+            resource("image", value["src"])
     return tuple(signature)
 
 

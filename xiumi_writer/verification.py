@@ -1,6 +1,10 @@
 """Check a fresh server reload instead of trusting a successful button click."""
 
-from bs4 import BeautifulSoup
+from collections import Counter
+import re
+from urllib.parse import urlsplit
+
+from bs4 import BeautifulSoup, CData, NavigableString
 
 
 def _canonical(value):
@@ -66,7 +70,7 @@ def _asset_url(value):
 
 
 def paper_content(data):
-    """Ignore editor-only styling changes while checking the ordered text and image cells."""
+    """Ignore editor-only styling changes while checking text, links and images."""
     from .template import content_signature
     if not isinstance(data, dict) or not data.get('cubes'):
         raise ContentMismatch('没有读取到正文组件')
@@ -79,7 +83,7 @@ def paper_content(data):
         raise ContentMismatch('没有读取到正文组件') from None
     if not isinstance(rows, list) or not rows:
         raise ContentMismatch('正文组件为空')
-    signature = tuple((kind, _asset_url(value) if kind == 'image' else _clean_text(value))
+    signature = tuple((kind, _clean_text(value) if kind == 'text' else _asset_url(value))
                       for kind, value in content_signature(data) if _clean_text(value))
     if not signature:
         raise ContentMismatch('正文和配图均为空')
@@ -89,13 +93,95 @@ def paper_content(data):
     return title, signature, cover
 
 
+def _preview_image(url):
+    url = _asset_url(url)
+    parts = urlsplit(url)
+    if parts.hostname in ('img.xiumi.us', 'statics.xiumi.us'):
+        # The preview converter can add an image processing query to a Xiumi asset.
+        return parts.netloc, parts.path
+    return url
+
+
+def _weight(value, inherited=False):
+    weight = str(value).strip().lower().removesuffix('!important').strip()
+    if weight.isdigit():
+        return int(weight)>=600
+    if weight in ('normal','lighter'):
+        return False
+    return weight in ('bold','bolder') or inherited
+
+
+def _rendered_text(document, default=False):
+    """Compare the weight of each visible character regardless of wrapper changes."""
+    words = []
+    weights = bytearray()
+    def visit(tag, bold):
+        if tag.name in ('strong','b'):
+            bold = True
+        for weight in re.findall(r'(?:^|;)\s*font-weight\s*:\s*([^;]+)',tag.get('style',''),re.I):
+            bold = _weight(weight,bold)
+        for child in tag.children:
+            if child.name:
+                if child.name not in ('style','script','template'):
+                    visit(child,bold)
+            elif type(child) in (NavigableString, CData):
+                text = _clean_text(child)
+                words.append(text)
+                weights.extend(bytes([bold])*len(text))
+    visit(document,default)
+    return ''.join(words),bytes(weights)
+
+
+def _paper_weights(data):
+    from .template import _walk
+    for _,cell in _walk(data['cubes']):
+        if isinstance(cell,dict) and cell.get('type')=='text' and cell.get('text'):
+            bold = _weight((cell.get('style') or {}).get('fontWeight'))
+            text,weights = _rendered_text(BeautifulSoup(cell['text'],'html.parser'),bold)
+            if text:
+                yield text,weights
+
+
+def check_emphasis(data, html, label='工作台预览'):
+    text,weights = _rendered_text(BeautifulSoup(html,'html.parser') if isinstance(html,str) else html)
+    cursor = 0
+    for value,expected in _paper_weights(data):
+        start = text.find(value,cursor)
+        if start<0:
+            raise ContentMismatch(label+'正文或顺序与稿件不一致')
+        cursor = start+len(value)
+        if weights[start:cursor]!=expected:
+            raise ContentMismatch(label+'加粗位置与稿件不一致')
+
+
+def check_preview(data, html):
+    """Verify the reader view, which Xiumi exports separately from editable components."""
+    if not isinstance(html, str) or not html.strip():
+        raise ContentMismatch('秀米阅读预览为空')
+    _, signature, _ = paper_content(data)
+    document = BeautifulSoup(html, 'html.parser')
+    text = _clean_text(document.get_text())
+    images = Counter(_preview_image(tag['src']) for tag in document.find_all('img', src=True))
+    links = Counter(_asset_url(tag['href']) for tag in document.find_all('a', href=True))
+    for (kind, value), count in Counter(signature).items():
+        if kind == 'text' and text.count(value) < count:
+            raise ContentMismatch('秀米阅读预览缺少标题或正文')
+        if kind == 'image' and images[_preview_image(value)] < count:
+            raise ContentMismatch('秀米阅读预览缺少配图')
+        if kind == 'link' and links[value] < count:
+            raise ContentMismatch('秀米阅读预览缺少链接')
+    check_emphasis(data,document,'秀米阅读预览')
+
+
 def check_paper(expected, actual):
     title, contents, cover = paper_content(expected)
     actual_title, actual_contents, actual_cover = paper_content(actual)
     if title != actual_title:
         raise ContentMismatch('标题与预览不一致')
     if contents != actual_contents:
-        raise ContentMismatch('正文或配图与预览不一致')
+        raise ContentMismatch('正文、链接或配图与预览不一致')
+    if tuple(_paper_weights(expected))!=tuple(_paper_weights(actual)):
+        raise ContentMismatch('秀米正文加粗位置与预览不一致')
     if cover != actual_cover:
         raise ContentMismatch('主题封面与预览不一致')
     if _clean_text(expected.get('desc')) != _clean_text(actual.get('desc')):

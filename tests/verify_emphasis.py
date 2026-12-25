@@ -16,7 +16,7 @@ def make(key,source='',preface=None):
     payload={'template':key,'enabled':enabled}
     if preface:payload['preface']=preface
     row=dict(heading='',text='讲解**活动亮点**，特别说明原文重点。<test>',image='',caption='',url='')
-    sections={i:[row.copy()] for i in enabled}
+    sections={i:([] if author.sections(t)[i][0]=='选图' else [row.copy()]) for i in enabled}
     if key=='hj1':
         sections['b1'][0].update(url='https://example.com/a',heading='岗位')
         source+='\nhttps://example.com/a'
@@ -35,8 +35,8 @@ def verify(key,source):
         for r in runs:
             if 'style' in r:
                 assert (r['text'],r['style']) in actual,(key,group,r,actual)
-    for term in ('原文重点','活动亮点'):
-        assert (term,emphasis.css(emphasis.COLORS[key])) in actual,(key,term,actual)
+    assert ('活动亮点',emphasis.css(emphasis.COLORS[key])) in actual,(key,actual)
+    assert not soup.find('strong',string='原文重点'),key
     if key=='lf1':
         assert not [x for x in actual if x[0] in ['锋芒','磨砺','砺锋','“砺锋”求职核心能力提升培训'] and '#966a1b' not in x[1]]
     if key=='hj1':
@@ -52,8 +52,11 @@ with tempfile.TemporaryDirectory() as d:
     source,_=author.collect({'template':'yl1','enabled':['b0'],'files':[{'name':'加粗.docx','data':base64.b64encode(buf.getvalue()).decode()}]},Path(d))
     assert '正文开头，**原文重点**，正文结尾。' in source,source
     for key in author.templates:verify(key,source)
-plan,article,soup=make('lf1',preface='选中**这几个字**\n还有普通文字')
-assert ('这几个字',emphasis.css('#966a1b')) in [(tag.get_text(),tag.get('style')) for tag in soup.select('strong')]
+plan,article,soup=make('lf1',preface='旧版自定义编者按')
+assert '旧版自定义编者按' not in soup.get_text()
+assert next(x['text'] for x in plan['flow'] if x['kind']=='preface')==author.templates['lf1']['text']
+plan,article,soup=make('gz2',preface='选中**这几个字**\n还有普通文字')
+assert ('这几个字',emphasis.css(emphasis.COLORS['gz2'])) in [(tag.get_text(),tag.get('style')) for tag in soup.select('strong')]
 assert '这几个字' in soup.get_text()
 bad=copy.deepcopy(article)
 for _,v in _walk(bad['cubes']):

@@ -43,6 +43,26 @@ def test_semantic_compare_keeps_content_checks_when_style_is_normalized():
         check_paper(data, actual)
 
 
+@pytest.mark.parametrize('link_kind', ['html', 'native'])
+def test_semantic_compare_rejects_changed_link_with_unchanged_words(link_kind):
+    data = paper()
+    row = data['cubes'][0]['pages'][0]['layers'][0]['comps']['items'][-1]
+    original = 'https://example.org/original'
+    replacement = 'https://example.org/other'
+    if link_kind == 'html':
+        row['txt1']['text'] += f'<p><a href="{original}">点此前往</a></p>'
+    else:
+        row['_comp']['link'] = [{'href': original}]
+    actual = deepcopy(data)
+    changed = actual['cubes'][0]['pages'][0]['layers'][0]['comps']['items'][-1]
+    if link_kind == 'html':
+        changed['txt1']['text'] = changed['txt1']['text'].replace(original, replacement)
+    else:
+        changed['_comp']['link'][0]['href'] = replacement
+    with pytest.raises(ContentMismatch, match='链接'):
+        check_paper(data, actual)
+
+
 @pytest.mark.parametrize('failure', ['empty', 'mismatch', 'timeout'])
 def test_id_does_not_mean_success_and_recheck_never_creates_again(monkeypatch, failure):
     actions = []
@@ -50,6 +70,9 @@ def test_id_does_not_mean_success_and_recheck_never_creates_again(monkeypatch, f
     ready = False
 
     class Client(nullcontext):
+        def __enter__(self):
+            return self
+
         def login(self):
             pass
 

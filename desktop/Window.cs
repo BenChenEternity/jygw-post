@@ -43,7 +43,7 @@ internal sealed class Studio : Form {
         FormClosing += delegate(object s, FormClosingEventArgs e) {
             if ((busy || hasDraft) && e.CloseReason==CloseReason.UserClosing &&
                 MessageBox.Show(busy ? "任务尚未结束。退出会中断任务，如已点击发布，请先在秀米核对是否已保存。" :
-                    "退出将清除未发布的本地预览，并停止接收 WorkBuddy 修改。确定退出吗？",
+                    "退出将清除未发布的本地预览，并停止同步 AI 会话中的修改。确定退出吗？",
                     Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)
                 e.Cancel=true;
         };
@@ -73,6 +73,18 @@ internal sealed class Studio : Form {
             core.WebMessageReceived += delegate(object s,CoreWebView2WebMessageReceivedEventArgs a) {
                 if(a.Source!=Home)return;
                 var line=a.TryGetWebMessageAsString();
+                if(line=="choose-directory" && !busy){
+                    // Avoid a nested modal message loop inside the WebView2 callback.
+                    BeginInvoke((Action)delegate {
+                        using(var picker=new FolderBrowserDialog()){
+                            picker.Description="选择包含 department.json 的本地文件夹";
+                            picker.ShowNewFolderButton=false;
+                            var path=picker.ShowDialog(this)==DialogResult.OK ? picker.SelectedPath : "";
+                            core.PostWebMessageAsString("directory:"+path);
+                        }
+                    });
+                    return;
+                }
                 if(line=="draft" || line=="empty"){hasDraft=line=="draft";return;}
                 if(line=="busy"){busy=true;return;}
                 if(line=="idle"){busy=false;return;}

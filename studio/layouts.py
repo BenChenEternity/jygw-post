@@ -4,7 +4,7 @@ import re
 from copy import deepcopy
 from html import escape
 from pathlib import Path
-from emphasis import COLORS, split_runs, styled
+from emphasis import COLORS, GOLD, split_runs, styled
 
 HERE = Path(__file__).resolve().parent
 SAMPLES = json.loads((HERE / 'layouts.json').read_text('utf-8'))
@@ -72,41 +72,74 @@ def tag(rows, area, preview):
 INDENTS = {'body':'2em', 'indented':'2.2857em', 'student':'2.1429em', 'report':'31.9998px'}
 
 
+# Some source paragraphs use leading non-breaking spaces instead of CSS indentation.
+PREFACE = {'yl1':'spaces6','gz1':'spaces5','yh1':'spaces4','lf1':'spaces4',
+           'gz2':'spaces4','yl2':'spaces4','pt1':'spaces4','qc1':'indented',
+           'hj1':'indented','qc2':'visit-preface'}
+TEXT_MODE = {('yl1',17):'spaces6', ('gz1',9):'spaces4',
+             ('yl2',(14,0)):'spaces4', ('yl2',(20,0)):'spaces4', ('yl2',(22,0)):'spaces4',
+             ('gz2',(6,1,0)):'spaces4', ('gz2',(6,1,5)):'spaces3',
+             ('gz2',(6,1,15)):'spaces4', ('gz2',(6,1,20)):'spaces6'}
+
+
 def render_text(item, mode='body'):
     lines = split_runs(item['runs'])
     result = []
     for i, runs in enumerate(lines):
         html = styled(runs)
         style = ''
-        if mode in INDENTS:
+        if mode.startswith('spaces'):
+            count = int(mode[-1])
+            prefix = '&nbsp; '*3 if count==6 else '&nbsp;'*count
+            html = prefix+html if html else ''
+        elif mode == 'training-ending' and len(lines)>1:
+            if i==1 and html:
+                result.append(paragraph(''))
+            style = 'text-align:center'
+            if html:
+                html = strong_html(escape(''.join(run['text'] for run in runs)),GOLD)
+        elif mode == 'visit-preface':
+            style = 'text-indent:2.2857em'
+            html = '<span style="font-size:15px">'+html+'</span>'
+        elif mode in INDENTS:
             style = 'text-indent:'+INDENTS[mode]
         elif mode == 'topic':
             # The original sets the indent on the 16px paragraph and the font size on its span.
             style = 'text-indent:2em'
             html = '<span style="font-size:87.5%">'+html+'</span>'
-        elif mode == 'center':
+        elif mode == 'registration':
             style = 'text-align:center'
+            html = strong_html(escape(''.join(run['text'] for run in runs)),'#3e3e3e')
+        elif mode in ('center','training-ending','training-intro'):
+            style = 'text-align:center'
+            if mode=='training-intro' and i and lines[i-1] and ''.join(r['text'] for r in runs)=='砺锋':
+                result.append(paragraph(''))
         elif mode == 'org' and i:
             style = 'color:rgb(0,0,0)'
-        elif mode == 'info':
-            # Derive label/value without splitting tags or losing the author's emphasis.
-            text = ''.join(r['text'] for r in runs)
-            label = re.match(r'^([^：:\n]{1,12}[：:])\s*', text)
-            if label and label.end() < len(text):
-                offset = label.end()
-                remaining = []
-                for run in runs:
-                    if offset < len(run['text']):
-                        remaining.append(dict(run, text=run['text'][offset:]))
-                    offset = max(0, offset - len(run['text']))
-                if result:
-                    result.append('<p><br/></p>')
-                color = runs[0].get('style','color:#8c0000')
-                result.append(paragraph('<strong style="'+color+'">' + escape(label[1].rstrip('：:')) + '</strong>', 'text-align:center'))
-                html = styled(remaining)
-            style = 'text-align:center;color:#3e3e3e;font-weight:bold'
         result.append(paragraph(html, style))
     return ''.join(result)
+
+
+# Explicitly marked activity fields have fixed typography even if the AI marks
+# emphasis within their values. Do not infer or insert missing fields.
+_DATE_TIME = re.compile(
+    r'^(?P<date>.*?(?:日|号|周[一二三四五六日天]|星期[一二三四五六日天]|'
+    r'\d{1,2}[-./月]\d{1,2})[）)]?)\s*'
+    r'(?P<hours>(?:上午|下午|中午|晚上|早上|晚)?\s*\d{1,2}[:：]\d{2}.*)$')
+
+
+def field_values(entry, *, separate_time=False):
+    text = entry.get('body', {}).get('text', '')
+    lines = text.splitlines()
+    if separate_time and len(lines) == 1:
+        match = _DATE_TIME.fullmatch(text.strip())
+        if match:
+            lines = [match['date'], match['hours'].strip()]
+    return [escape(line) for line in lines]
+
+
+def strong_html(content, color):
+    return '<strong style="color:'+color+'">'+content+'</strong>'
 
 
 class Layout:
@@ -144,6 +177,8 @@ class Layout:
     def picture(self, path, item):
         row = self.copy(path)
         row['img1']['src'] = self.urls[item['ref']]
+        if item.get('sign'):
+            row['img1']['style']['width'] = '100%'
         return row
 
     def wrap(self, path, items):
@@ -163,27 +198,33 @@ class Layout:
     def fixed_text(self, role, mode):
         html = render_text(self.fixed[role], mode)
         if self.preview:
-            html = f'<div data-fixed="{role}">{html}</div>'
+            html = f'<div data-fixed="{role}" data-mode="{mode}">{html}</div>'
         return html
 
     def opening(self):
         k = self.key
-        self.add('head', [self.picture(0, self.fixed['head'])])
+        head = self.picture(0, self.fixed['head'])
+        # The shared banner is smaller than some archived source images.
+        # Size it by the column width rather than its intrinsic pixel width.
+        head['img1']['style']['width'] = '100%'
+        self.add('head', [head])
         if 'theme' in self.fixed:
             self.add('theme', [self.picture(1, self.fixed['theme'])])
         if k != 'gz2':
             self.add('ornament', [self.copy(1 if k in ('yl2', 'pt1') else 2)])
         if 'intro' in self.fixed:
-            intro = self.fill(3, self.fixed_text('intro', 'center'))
+            intro = self.fill(3, self.fixed_text('intro', 'training-intro' if k=='lf1' else 'center'))
             if k in ('yl1', 'gz1', 'yh1', 'qc1'):
                 intro['txt1']['style']['fontSize'] = '87.5000%'
             if k in ('yl1', 'gz1', 'qc1'):
                 intro['txt1']['text'] += '<p><br/></p>'
+            if k=='gz1':
+                intro['txt1']['text'] = paragraph('')+intro['txt1']['text']
             self.add('intro', [intro])
         if 'preface' not in self.fixed:
             return
-        title = bold(self.fixed['preface']['title'])
-        body = self.fixed_text('preface', 'body')
+        title = bold(('\xa0 ' if k in ('yl2','qc2','pt1') else '') + self.fixed['preface']['title'])
+        body = self.fixed_text('preface', PREFACE[k])
         if k == 'yl2':
             body += '<p><br/></p>'
         if k in ('yl2', 'qc2', 'pt1'):
@@ -235,7 +276,8 @@ class Layout:
             cap = caption if caption is not None else template('yl2', 9)
             html = render_text(entry['caption'], 'center')
             if self.key == 'gz2':
-                html = paragraph('<strong>'+styled(entry['caption']['runs'])+'</strong>','color:#000;text-align:center')
+                ink = '#3e3e3e' if caption in ((6,1,3),(6,1,8)) else '#000'
+                html = paragraph(strong_html(styled(entry['caption']['runs']),ink),'text-align:center')
             rows.append(self.fill(cap, html))
         return rows
 
@@ -258,17 +300,14 @@ class Layout:
                 mode = 'report'
             elif self.key=='gz2' and path==(6,1,10):
                 mode = 'student'
+        if not isinstance(path,dict):
+            mode = TEXT_MODE.get((self.key,path),mode)
         html = self.entry_html(entry,mode,sub=sub,links=links)
         if not html:
             return []
-        if (self.key,path) in (('yl1',9),('yl1',17),('gz1',11),('qc1',(9,3)),('qc1',(9,6)),('gz2',(6,1,15))):
+        if (self.key,path) in (('yl1',9),('yl1',17),('gz1',11),('qc1',(9,6)),('gz2',(6,1,15))):
             html += '<p><br/></p>'
-        if self.key == 'gz1' and path == (15,1,1):
-            html = '<p><br/></p>' + html
-        row = self.fill(path, html)
-        if self.key=='qc1' and path==(9,3):
-            row['txt1']['style']['fontSize'] = '87.5000%'
-        return [row]
+        return [self.fill(path, html)]
 
     def content(self, index, text, image=None, caption=None, mode='body', photo_first=False):
         rows = []
@@ -278,23 +317,71 @@ class Layout:
             rows.extend(photos + words if photo_first else words + photos)
         return rows
 
+    def sharing_details(self):
+        """The source keeps the numbered fields in one cell with gaps only between fields."""
+        rows, paragraphs = [], []
+        number = 0
+        yue = self.key == 'yl1'
+        for entry in self.entries(1):
+            heading = entry.get('sub', {}).get('text', '')
+            if heading:
+                if paragraphs:
+                    paragraphs.append(paragraph(''))
+                number += 1
+                ink = '#8c0000' if yue or heading == '活动地点' else '#8b0012'
+                paragraphs.append(paragraph(strong_html(f'{number}.'+escape(heading), ink), 'text-align:center'))
+            for value in field_values(entry, separate_time=yue and heading in ('时间','活动时间','分享时间')):
+                paragraphs.append(paragraph(strong_html(value,'#3e3e3e'), 'text-align:center'))
+            if 'link' in entry:
+                paragraphs.append(paragraph(link(entry['link']['url']), 'text-align:center'))
+            if 'image' in entry:
+                if paragraphs:
+                    rows.append(self.fill(11,''.join(paragraphs)))
+                    paragraphs.clear()
+                rows.extend(self.photo(entry,template('yl1',14)))
+        if paragraphs:
+            if not yue:
+                paragraphs.append(paragraph(''))
+            rows.append(self.fill(11,''.join(paragraphs)))
+        return rows
+
+    def guest_bio(self,entry,number):
+        """The two-column guest cards use 14px body text and small inline labels."""
+        rows=[]
+        for i,runs in enumerate(split_runs(entry.get('body',{}).get('runs',[]))):
+            value=styled(runs)
+            if not value:
+                continue
+            label=re.match(r'^(嘉宾介绍|获得荣誉|分享内容)[：:]',value)
+            if label:
+                value=strong_html(label[0], '#3e3e3e' if number==1 and i==0 else '#000')+value[label.end():]
+            gray = number%2==0 and (i==0 or (label and label[1]=='分享内容'))
+            color='#3e3e3e' if gray else '#000'
+            style='font-size:14px;text-align:'+('left' if i==0 else 'justify')+';color:'+color
+            rows.extend([paragraph('', 'font-size:14px'),paragraph(value,style)])
+        if 'link' in entry:
+            rows.append(paragraph(link(entry['link']['url']),'font-size:14px;text-align:center'))
+        return [self.fill((15,1,1),''.join(rows))] if rows else []
+
     def sharing(self):
         """阅·力、共振预告 share the opening sequence, then have separate guest layouts."""
         yue = self.key == 'yl1'
         if self.entries(0):
             self.add(0, [self.heading(8,0), *self.content(0,9)])
         if self.entries(1):
-            self.add(1, [self.copy(10), *self.content(1,11,mode='info'), self.copy(12)])
+            self.add(1, [self.copy(10), *self.sharing_details(), self.copy(12)])
         guests = self.entries(2)
         if guests:
             rows = [self.heading(13,2)]
             for n, entry in enumerate(guests, 1):
-                name = re.sub(r'^\d+\s{2}', '', entry.get('sub', {}).get('text',''))
+                name = entry.get('sub', {}).get('text','')
                 if yue:
                     if 'image' in entry:
                         portrait = self.picture(14,entry['image'])
                         portrait['img1']['style'].update(width='92%',maxWidth='100%',height='auto')
                         rows.append(portrait)
+                        if 'caption' in entry:
+                            rows.append(self.fill(template('yl2',9),render_text(entry['caption'],'center')))
                     if name:
                         rows += [self.fill(15,bold('嘉宾：'+name)), self.copy(16)]
                     rows += self.prose(entry,17,'indented',sub=False)
@@ -303,8 +390,9 @@ class Layout:
                     inside = []
                     if 'image' in entry:
                         inside.append(self.wrap((15,0),self.photo(entry,(15,0,0))))
-                    words = [self.fill((15,1,0),paragraph('<strong>'+escape(name)+'</strong>','text-align:center'))] if name else []
-                    words += self.prose(entry,(15,1,1),'plain',sub=False)
+                    ink = '#000' if n%2 else '#3e3e3e'
+                    words = [self.fill((15,1,0),paragraph(strong_html(escape(name),ink),'text-align:center'))] if name else []
+                    words += self.guest_bio(entry,n)
                     if words:
                         inside.append(self.wrap((15,1),words))
                     rows += [self.wrap(15,inside), self.copy(16)]
@@ -319,9 +407,7 @@ class Layout:
                     prefix = '' if number else '<p><br/></p>'
                     number += 1
                     title = entry['sub']['text']
-                    label = chinese_number(number)
-                    if not re.fullmatch(r'\d{1,3}|[一二三四五六七八九十百]{1,4}',title):
-                        label += '、'+title
+                    label = chinese_number(number)+'、'+title
                     rows.append(self.fill(19,prefix+bold(label)))
                 body = self.prose(entry,20,'topic',sub=False)
                 if body:
@@ -355,13 +441,19 @@ class Layout:
                         plain = ''.join(r['text'] for r in runs)
                         if not plain.strip():
                             continue
-                        location = re.search('地点|地址|会场|场地',plain[:8])
-                        if location or re.search('时间|日期|时段',plain[:8]):
-                            icons.append(self.fill((9,0,int(bool(location))), paragraph(styled(runs),'font-size:87.5%')))
+                        field = re.match(r'^(?:宣讲|活动)?(时间|地点)[：:]\s*(.+)$',plain.strip())
+                        if field:
+                            slot = int(field[1]=='地点')
+                            label = strong_html('宣讲'+field[1]+'：','#ac0c0c')
+                            value = strong_html(escape(field[2]),'#3e3e3e')
+                            icons.append(self.fill((9,0,slot),paragraph(label+value,'font-size:87.5%;line-height:1.6')))
                         else:
+                            if icons:
+                                details.append(self.wrap((9,0),icons))
+                                icons = []
                             details.append(self.fill((9,2),paragraph(styled(runs))))
                 if icons:
-                    details.insert(0,self.wrap((9,0),icons))
+                    details.append(self.wrap((9,0),icons))
                 details += self.prose({k:v for k,v in entry.items() if k!='body'},(9,2),sub=bool(n))
                 details += self.photo(entry,(9,3))
             if details:
@@ -377,19 +469,49 @@ class Layout:
         if self.entries(4):
             self.add(4,[*[self.copy(i) for i in range(10,15)],*self.content(4,15,mode='center')])
 
+    def visit_fields(self, index):
+        """Render entries verbatim in AI order. Group adjacent text into the native cell."""
+        path = (9,0 if index==0 else 3)
+        rows, html = [], []
+        number = 0
+        for entry in self.entries(index):
+            title = escape(entry['sub']['text']) if 'sub' in entry else ''
+            lines = split_runs(entry['body']['runs']) if 'body' in entry else []
+            if index==0:
+                if title:
+                    html.append(paragraph('<span style="font-size:16px;color:#164b3b"><strong>丨'+title+'</strong></span>'))
+                values = field_values(entry, separate_time=title in ('参访时间','活动时间','时间'))
+                html.extend(paragraph(strong_html(value,'#3e3e3e'),'text-indent:2.2857em') for value in values)
+            elif title or lines:
+                number += 1
+                label = f'{number}) ' + (title+'：' if title else '')
+                lead = '<strong style="color:#087348">'+label+'</strong>'
+                for i,runs in enumerate(lines or [[]]):
+                    html.append(paragraph((lead if i==0 else '')+styled(runs), 'font-size:87.5%'))
+            if 'link' in entry:
+                html.append(paragraph(link(entry['link']['url']), 'text-align:center'))
+            if 'image' in entry:
+                if html:
+                    rows.append(self.fill(path,''.join(html)))
+                    html.clear()
+                rows.extend(self.photo(entry,template('yl1',14)))
+        if html:
+            rows.append(self.fill(path,''.join(html)+(paragraph('') if index==1 else '')))
+        return rows
+
     def visit(self):
         inner = []
         if self.entries(0):
             self.add(0,[self.heading(8,0)])
-            self.add(0,[*self.content(0,(9,0),mode='plain'),self.copy((9,1))],inner)
+            self.add(0,[*self.visit_fields(0),self.copy((9,1))],inner)
         if self.entries(1):
-            self.add(1,[self.heading((9,2),1),*self.content(1,(9,3),mode='plain'),self.copy((9,4))],inner)
+            self.add(1,[self.heading((9,2),1),*self.visit_fields(1),self.copy((9,4))],inner)
         if self.entries(2):
             self.add(2,[self.heading((9,5),2),*self.content(2,(9,6),(9,7))],inner)
         for n,entry in enumerate(self.entries(3)):
             self.add(3,self.prose(entry,(9,6))+self.photo(entry,(9,7+n%3)),inner)
         if self.entries(4):
-            self.add(4,[self.heading((9,10),4),*self.content(4,(9,11),(9,12),mode='center')],inner)
+            self.add(4,[self.heading((9,10),4),*self.content(4,(9,11),(9,12),mode='registration')],inner)
         if inner:
             self.rows.append(self.wrap(9,inner))
             self.rows.extend(self.copy(i) for i in range(10,14))
@@ -399,7 +521,7 @@ class Layout:
             if self.entries(index):
                 self.add(index,[self.heading(header,index), *self.content(index,13,image,mode='center',photo_first=index!=2)])
         if self.entries(3):
-            self.add(3,[self.copy(15),self.copy(16),self.copy(17),*self.content(3,18,mode='center')])
+            self.add(3,[self.copy(15),self.copy(16),self.copy(17),*self.content(3,18,mode='training-ending')])
 
     def jobs(self):
         for entry in self.entries(0):
@@ -410,7 +532,9 @@ class Layout:
         for entry in self.entries(1):
             if 'heading' in entry:
                 self.add(0,[self.heading(8,0,entry['heading']['text'])])
-            self.add(1,[self.fill(9,self.list_html(entry['list'])),self.copy(10)])
+            if 'list' in entry:
+                self.add(1,[self.fill(9,self.list_html(entry['list'])),self.copy(10)])
+            self.add(1,self.photo(entry,template('yl1',14)))
 
     def gallery(self, entries, grid, single, caption):
         """Fill pairs in the original columns. Render an odd last photo at its full width."""
@@ -460,7 +584,8 @@ class Layout:
             rows = [self.wrap(10,before)] if before else []
             rows += self.photo(entry,11,12)
             if len(paragraphs)>1:
-                rest = [self.fill((13,min(n,1)),paragraph(styled(runs),'text-indent:2.2857em')) for n,runs in enumerate(paragraphs[1:]) if runs]
+                rest = [self.fill((13,min(n,1)),render_text({'runs':runs},'spaces4'))
+                        for n,runs in enumerate(paragraphs[1:]) if runs]
                 if 'link' in entry:
                     rest += self.prose({'link':entry['link']},(13,1))
                 if rest:
@@ -474,8 +599,6 @@ class Layout:
         if gallery:
             count = len(gallery) - len(gallery)%2
             rows = self.gallery(gallery[:count],15,17,16)
-            if count and not any('caption' in e for e in gallery[:count]):
-                rows.append(self.fill(16,paragraph('互动问答')))
             for entry in gallery[count:]:
                 rows += self.photo(entry,17,18 if count else 16)
             for entry in gallery:
@@ -506,8 +629,6 @@ class Layout:
         if discussion:
             rows = self.gallery(discussion,path(12),path(7),path(13))
             if rows:
-                if not any('caption' in e for e in discussion):
-                    rows.append(self.fill(path(13),bold('互动交流')))
                 rows.append(self.copy(path(14)))
             for entry in discussion:
                 rows += self.prose(entry,path(15))
@@ -524,7 +645,9 @@ class Layout:
         if self.entries(8):
             rows = [self.heading(11,8,'“共振”沙龙·精彩回顾')]
             for n,entry in enumerate(self.entries(8),1):
-                html = self.entry_html(entry,'plain',links=False) or paragraph('点此前往')
+                html = self.entry_html(entry,'plain',links=False)
+                if not html and 'link' in entry:
+                    html = paragraph(link(entry['link']['url']))
                 row = self.fill(12 if n<10 else 21,bold(str(n)),html)
                 if 'link' in entry:
                     row['col3']['items'][0]['_comp']['link'] = [{'href':entry['link']['url']}]
@@ -551,7 +674,7 @@ class Layout:
         for index in (0,1):
             for n,entry in enumerate(self.entries(index)):
                 if 'sub' in entry:
-                    self.add(index,[self.fill(8 if n else 6,bold(entry['sub']['text']))])
+                    self.add(index,[self.fill(8 if n else 6,paragraph(escape(entry['sub']['text'])))])
                 items = self.prose(entry,(7,0),sub=False)+self.photo(entry,(7,1),(7,2))
                 if items:
                     self.add(index,[self.wrap(7,items)])
@@ -559,7 +682,47 @@ class Layout:
             self.add(2,[self.copy(9),self.copy(10),*self.content(2,11,mode='center')])
 
 
+def flexible_rows(plan, urls, preview):
+    """Compose ordered modules from the same editable text and image cells as ordinary articles."""
+    options = plan['layoutOptions']
+    color = plan['color']
+    rows = []
+    for item in plan['flow']:
+        kind = item['kind']
+        if kind == 'image':
+            row = deepcopy(template('pt1', (7,1)))
+            row['img1']['src'] = urls[item['ref']]
+            row['img1']['style']['width'] = {'logo':'34%', 'qr':'40%'}.get(item['ref'], '100%')
+        else:
+            row = deepcopy(template('pt1', 6))
+            style = row['txt1']['style']
+            style.update(fontSize=str(options.get('fontSize',16))+'px', lineHeight='1.85',
+                         textAlign=options.get('align','justify'), color='#28333c')
+            row['_comp']['style'].update(marginTop='10px', marginBottom='10px')
+            if kind in ('heading','sub'):
+                heading = options.get('heading','bar') if kind=='heading' else 'plain'
+                style.update(color=color, fontSize='18px' if kind=='heading' else '16px',
+                             textAlign='center' if heading=='center' else 'left')
+                if heading == 'bar':
+                    style.update(borderLeft='4px solid '+color, paddingLeft='10px')
+                html = bold(item['text'])
+            elif kind == 'link':
+                style.update(color=color,textAlign='center')
+                html = paragraph(link(item['url']))
+            else:
+                if kind in ('credit','caption'):
+                    style.update(color='#697680', fontSize='13px', textAlign='right' if kind=='credit' else 'center')
+                if kind=='poem':
+                    style.update(color=color,textAlign='center')
+                html = render_text(item, 'plain')
+            row['txt1']['text'] = html
+        rows.extend(tag([row],item['part'],preview))
+    return rows
+
+
 def compose(plan, urls, list_html, *, preview=False):
+    if 'layoutOptions' in plan:
+        return flexible_rows(plan, urls, preview)
     layout = Layout(plan, urls, list_html, preview)
     layout.opening()
     method = {

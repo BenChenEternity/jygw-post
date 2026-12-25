@@ -18,6 +18,14 @@ def cookie(domain='xiumi.us', **opts):
     return dict(dict(domain=domain, path='/', name='test', value='synthetic-session-value', expires=-1), **opts)
 
 
+def test_account_status_only_returns_presence_flags(monkeypatch):
+    from desktop import main
+    monkeypatch.setattr(main,'available',lambda:dict(codex=True,workbuddy=False))
+    for local in ([],[cookie()]):
+        monkeypatch.setattr(session,'load',lambda:local)
+        assert main.dispatch('accounts',{},print)==dict(xiumiSaved=bool(local),codex=True,workbuddy=False)
+
+
 @pytest.fixture(autouse=True)
 def isolate(monkeypatch,tmp_path):
     monkeypatch.setattr(session,'session_path',lambda:tmp_path/'test-only.dat')
@@ -73,6 +81,7 @@ def test_first_time_reuse_and_expiry(monkeypatch,cached,ready,windows):
     client.login()
     assert [c.kwargs['visible'] for c in client._start_editor.call_args_list]==windows
     assert client._interactive_login.call_count==int(True in windows)
+    assert client._ready.call_args.kwargs == {'refresh': True}
     assert client.session_saved and client._logged_in
     assert session.remember.call_count==1
     assert 'synthetic-session-value' not in str(events)
@@ -139,6 +148,9 @@ def test_popup_cancel_timeout_and_delayed_success(monkeypatch):
 
 def test_login_cancel_keeps_local_preview():
     class Cancelled(nullcontext):
+        def __enter__(self):
+            return self
+
         def login(self):
             raise AutomationError('用户已取消登录')
     draft=drafting.Draft()
